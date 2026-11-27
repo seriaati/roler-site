@@ -1,0 +1,478 @@
+---
+import Layout from "../layouts/Layout.astro";
+import Logo from "../components/Logo.astro";
+---
+
+<Layout title="Roler Panel Editor" description="Build a Roler role panel from blocks, preview it as a Discord message, and copy or download the markup.">
+  <main class="edp-page">
+    <header class="edp-top">
+      <a class="edp-home" href="/"><Logo class="logo" />Roler</a>
+      <a class="edp-link" href="https://gh.seria.moe/roler/reference/button/" target="_blank" rel="noopener noreferrer">Markup reference</a>
+    </header>
+    <h1 class="edp-h">Panel editor</h1>
+    <p class="sec-p">Stack blocks to build your message. The preview shows what Roler will post, and the markup underneath is what you paste into Discord.</p>
+
+    <div class="edp">
+      <div class="edp-build" id="eb">
+        <div class="eb-bar">
+          <button type="button" class="ea" id="ei-open" aria-expanded="false" aria-controls="ei">Paste markup</button>
+          <button type="button" class="ea" id="eb-new">Start over</button>
+          <span>Your draft saves in this browser as you edit.</span>
+        </div>
+        <div class="eb ei" id="ei" hidden>
+          <div class="eb-head"><span class="eb-name">Paste markup</span></div>
+          <div class="eb-body">
+            <label class="ef"><span>Markup from a Discord message or a .txt file. Loading it replaces your current blocks.</span><textarea id="ei-src" rows="8" spellcheck="false" placeholder="# Pick your roles&#10;[button]Announcements[/button]"></textarea></label>
+            <div class="ea-row"><button type="button" class="ea ea-pri" id="ei-load">Load into editor</button><button type="button" class="ea" id="ei-cancel">Cancel</button></div>
+          </div>
+          <div class="eb-err" id="ei-err" hidden></div>
+        </div>
+        <div class="eb-cards" id="eb-cards"></div>
+        <div class="eb-add">
+          <span>Add a block</span>
+          <div>
+            <button type="button" class="ea" data-act="add" data-list="blocks" data-kind="text">Text</button>
+            <button type="button" class="ea" data-act="add" data-list="blocks" data-kind="buttons">Buttons</button>
+            <button type="button" class="ea" data-act="add" data-list="blocks" data-kind="section">Section</button>
+            <button type="button" class="ea" data-act="add" data-list="blocks" data-kind="image">Image</button>
+            <button type="button" class="ea" data-act="add" data-list="blocks" data-kind="gallery">Gallery</button>
+            <button type="button" class="ea" data-act="add" data-list="blocks" data-kind="sep">Separator</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="edp-side">
+        <div class="pv">
+          <div class="ed-label"><span>Preview</span><span id="ep-note"></span></div>
+          <div class="pv-in dc dcr">
+            <div class="pv-dm" id="ep-dm" hidden></div>
+            <div id="ep-msg"></div>
+          </div>
+        </div>
+        <div class="ed eo">
+          <div class="ed-label">
+            <span>Markup</span>
+            <span class="eo-act"><button type="button" id="eo-dl">Download .txt</button><button type="button" class="pri" id="eo-copy">Copy</button></span>
+          </div>
+          <pre class="eo-src" id="eo-src"></pre>
+          <div class="eo-hint" id="eo-hint"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</Layout>
+
+<script>
+  import { EYE, esc, highlight, messageHtml, parse, render, type Button } from "../lib/markup";
+
+  type Kind = "role" | "template" | "url";
+  interface Btn { label: string; emoji: string; kind: Kind; role: string; template: string; url: string; color: string; mode: string; disabled: boolean }
+  interface Media { url: string; spoiler: boolean }
+  type Block =
+    | { t: "text"; text: string }
+    | { t: "buttons"; btns: Btn[] }
+    | { t: "section"; text: string; acc: "thumb" | "btn"; thumb: Media & { description: string }; btn: Btn }
+    | { t: "image"; url: string; spoiler: boolean }
+    | { t: "gallery"; items: Media[] }
+    | { t: "sep"; size: string; visible: boolean };
+
+  const btn = (label = "", emoji = ""): Btn =>
+    ({ label, emoji, kind: "role", role: "", template: "", url: "", color: "blurple", mode: "toggle", disabled: false });
+  const NEW: Record<string, () => unknown> = {
+    text: () => ({ t: "text", text: "" }),
+    buttons: () => ({ t: "buttons", btns: [btn()] }),
+    section: () => ({ t: "section", text: "", acc: "thumb", thumb: { url: "", description: "", spoiler: false }, btn: btn() }),
+    image: () => ({ t: "image", url: "", spoiler: false }),
+    gallery: () => ({ t: "gallery", items: [{ url: "", spoiler: false }] }),
+    sep: () => ({ t: "sep", size: "large", visible: true }),
+    btn: () => btn(),
+    item: () => ({ url: "", spoiler: false }),
+  };
+  const NAMES: Record<Block["t"], string> = { text: "Text", buttons: "Buttons", section: "Section", image: "Image", gallery: "Gallery", sep: "Separator" };
+  const COLORS = ["blurple", "green", "red", "grey"];
+
+  const blank = () => ({
+    mode: "panel",
+    webhook: { name: "", avatar: "" },
+    template: { id: "", stateful: false, on: "blurple", off: "grey", replace: false },
+    blocks: [] as Block[],
+  });
+  const state = blank();
+  state.blocks = [
+    { t: "text", text: "# Pick your roles\n-# Click a button to get a role. Click it again to drop it." },
+    { t: "buttons", btns: [btn("Announcements", "📢"), btn("Events", "🎉")] },
+  ];
+  const has = new Set<string>();
+  let markup = "";
+
+  // storage can be blocked (private windows, site data off); the editor then just doesn't keep a draft
+  const DRAFT = "roler-editor-draft";
+  function saveDraft() {
+    try { localStorage.setItem(DRAFT, JSON.stringify(state)); } catch {}
+  }
+  function readDraft() {
+    try { return JSON.parse(localStorage.getItem(DRAFT) || "null"); } catch { return null; }
+  }
+
+  // form fields address the state by dotted path, e.g. "blocks.1.btns.0.label"
+  function at(path: string): [any, string] {
+    const keys = path.split(".");
+    const last = keys.pop()!;
+    return [keys.reduce((o: any, k) => o[k], state), last];
+  }
+  const get = (path: string) => { const [o, k] = at(path); return o[k]; };
+
+  const $ = (id: string) => document.getElementById(id)!;
+  const root = $("eb"), cards = $("eb-cards"), dm = $("ep-dm"), msgEl = $("ep-msg"), note = $("ep-note");
+  const src = $("eo-src"), hint = $("eo-hint"), copyBtn = $("eo-copy") as HTMLButtonElement, dlBtn = $("eo-dl") as HTMLButtonElement;
+
+
+  const ICON = {
+    up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>',
+    left: '<path d="M15 6l-6 6 6 6"/>', right: '<path d="M9 6l6 6-6 6"/>',
+    dup: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+    del: '<path d="M6 6l12 12M18 6L6 18"/>',
+  };
+  const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+  const bind = (path: string, redraw = false) => `data-path="${path}"${redraw ? " data-re" : ""}`;
+
+  const input = (label: string, path: string, ph = "", cls = "") =>
+    `<label class="ef ${cls}"><span>${label}</span><input type="text" ${bind(path)} value="${esc(get(path))}" placeholder="${esc(ph)}" spellcheck="false" autocomplete="off"></label>`;
+  const area = (label: string, path: string, ph: string, help = "") =>
+    `<label class="ef"><span>${label}</span><textarea ${bind(path)} rows="3" placeholder="${esc(ph)}" spellcheck="false">${esc(get(path))}</textarea>${help ? `<small>${help}</small>` : ""}</label>`;
+  const check = (label: string, path: string, redraw = false) =>
+    `<label class="ec"><input type="checkbox" ${bind(path, redraw)}${get(path) ? " checked" : ""}>${label}</label>`;
+  const select = (label: string, path: string, opts: string[][], redraw = false) =>
+    `<label class="ef"><span>${label}</span><select ${bind(path, redraw)}>${opts.map(([v, l]) => `<option value="${v}"${v === get(path) ? " selected" : ""}>${l}</option>`).join("")}</select></label>`;
+  const seg = (label: string, path: string, opts: string[][]) =>
+    `<div class="ef"><span>${label}</span><div class="eseg" role="radiogroup" aria-label="${label}">${opts.map(([v, l]) =>
+      `<label><input type="radio" name="${path}" value="${v}" ${bind(path, true)}${v === get(path) ? " checked" : ""}><span>${l}</span></label>`).join("")}</div></div>`;
+  const swatches = (label: string, path: string) =>
+    `<div class="ef"><span>${label}</span><div class="esw" role="radiogroup" aria-label="${label}">${COLORS.map(c =>
+      `<input type="radio" class="c-${c}" name="${path}" value="${c}" ${bind(path)} title="${cap(c)}" aria-label="${cap(c)}"${c === get(path) ? " checked" : ""}>`).join("")}</div></div>`;
+  const tool = (act: string, list: string, i: number, label: string, icon: string, off = false) =>
+    `<button type="button" class="et" data-act="${act}" data-list="${list}" data-i="${i}" aria-label="${label}" title="${label}"${off ? " disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg></button>`;
+  const moves = (list: string, i: number, n: number, sideways = false) =>
+    tool("up", list, i, sideways ? "Move left" : "Move up", sideways ? ICON.left : ICON.up, i === 0) +
+    tool("down", list, i, sideways ? "Move right" : "Move down", sideways ? ICON.right : ICON.down, i === n - 1);
+  const add = (list: string, kind: string, label: string, off = false) =>
+    `<button type="button" class="ea" data-act="add" data-list="${list}" data-kind="${kind}"${off ? " disabled" : ""}>+ ${label}</button>`;
+
+  function btnFields(p: string) {
+    const b = get(p) as Btn;
+    const statefulRole = state.mode === "template" && state.template.stateful && b.kind === "role";
+    const target = b.kind === "role" ? input("Role ID", `${p}.role`, "Optional, matches by label")
+      : b.kind === "template" ? input("Template ID", `${p}.template`, "color-roles")
+      : input("URL", `${p}.url`, "https://");
+    return `<div class="eg">
+      ${input("Label", `${p}.label`, b.kind === "role" ? "Exact role name" : "Button text")}
+      ${input("Emoji", `${p}.emoji`, "🎮 or <:name:id>")}
+      ${select("Action", `${p}.kind`, [["role", "Give a role"], ["template", "Open a template"], ["url", "Open a link"]], true)}
+      ${target}
+      ${b.kind === "role" ? select("Mode", `${p}.mode`, [["toggle", "Toggle"], ["add", "Add only"], ["remove", "Remove only"]]) : ""}
+      ${b.kind !== "url" ? swatches(statefulRole ? "Color (stateful overrides it)" : "Color", `${p}.color`) : ""}
+      ${check("Disabled", `${p}.disabled`)}
+    </div>`;
+  }
+
+  const MARKDOWN_HELP = "<code>#</code> <code>##</code> <code>###</code> headings, <code>-#</code> small text, <code>**bold**</code>, <code>*italic*</code>, <code>||spoiler||</code>, <code>&gt; quote</code>, <code>- list</code>, <code>[text](https://…)</code>, <code>&lt;@&amp;role id&gt;</code>";
+
+  const BODY: { [K in Block["t"]]: (b: Extract<Block, { t: K }>, p: string) => string } = {
+    text: (_, p) => area("Markdown", `${p}.text`, "## Heading\nSome text", MARKDOWN_HELP),
+    buttons: (b, p) => `<div class="ebl">${b.btns.map((_, j) => `<div class="ebn">
+        <div class="ebn-head"><span>Button ${j + 1}</span><span class="eb-tools">${moves(`${p}.btns`, j, b.btns.length, true)}${tool("del", `${p}.btns`, j, "Remove button", ICON.del)}</span></div>
+        ${btnFields(`${p}.btns.${j}`)}
+      </div>`).join("")}</div>
+      <div class="ea-row">${add(`${p}.btns`, "btn", "Button", b.btns.length >= 5)}<span>${b.btns.length} of 5 in this row</span></div>`,
+    section: (b, p) => `${area("Text, 1 to 3 lines", `${p}.text`, "## Title\nA short description", "Same markdown as a Text block.")}
+      ${seg("Shown on the right", `${p}.acc`, [["thumb", "Thumbnail"], ["btn", "Button"]])}
+      ${b.acc === "thumb"
+        ? `<div class="eg">${input("Image URL", `${p}.thumb.url`, "https://", "ef-wide")}${input("Alt text", `${p}.thumb.description`, "Optional")}${check("Spoiler", `${p}.thumb.spoiler`)}</div>`
+        : `<div class="ebn">${btnFields(`${p}.btn`)}</div>`}`,
+    image: (_, p) => `<div class="eg">${input("Image URL", `${p}.url`, "https://", "ef-wide")}${check("Spoiler", `${p}.spoiler`)}</div>`,
+    gallery: (b, p) => `<div class="ebl">${b.items.map((_, j) => `<div class="egi">
+        ${input(`Image ${j + 1}`, `${p}.items.${j}.url`, "https://")}${check("Spoiler", `${p}.items.${j}.spoiler`)}
+        <span class="eb-tools">${moves(`${p}.items`, j, b.items.length)}${tool("del", `${p}.items`, j, "Remove image", ICON.del)}</span>
+      </div>`).join("")}</div>
+      <div class="ea-row">${add(`${p}.items`, "item", "Image", b.items.length >= 10)}<span>${b.items.length} of 10</span></div>`,
+    sep: (_, p) => `<div class="eg">${select("Spacing", `${p}.size`, [["large", "Large"], ["small", "Small"]])}${check("Show line", `${p}.visible`)}</div>`,
+  };
+
+  function messageCard() {
+    const tpl = state.mode === "template";
+    const fields = tpl
+      ? `<div class="eg">
+          ${input("Template ID", "template.id", "color-roles")}
+          <div class="ef ef-checks">${check("Stateful buttons", "template.stateful", true)}${check("Replace on open", "template.replace")}</div>
+          ${state.template.stateful ? swatches("Has the role", "template.on") + swatches("Doesn't have it", "template.off") : ""}
+        </div>
+        <small class="eb-note">Buttons set to <i>Open a template</i> with this ID show it privately to whoever clicks. Stateful buttons color each role by whether the clicker has it. Replace swaps an open menu in place instead of sending a new one.</small>`
+      : `<div class="eg">${input("Webhook name", "webhook.name", "Roler")}${input("Webhook avatar", "webhook.avatar", "https://")}</div>
+        <small class="eb-note">Optional. Posts the panel under a custom name and avatar. A <a href="https://sponsor.seria.moe" target="_blank" rel="noopener noreferrer">sponsor</a> feature.</small>`;
+    return `<div class="eb" data-b="-1">
+      <div class="eb-head"><span class="eb-name">Message</span></div>
+      <div class="eb-body">${seg("Post as", "mode", [["panel", "Role panel"], ["template", "Reusable template"]])}${fields}</div>
+      <div class="eb-err" hidden></div>
+    </div>`;
+  }
+
+  function blockCard(b: Block, i: number) {
+    const n = state.blocks.length;
+    return `<div class="eb" data-b="${i}">
+      <div class="eb-head"><span class="eb-name"><span class="eb-num">${i + 1}</span>${NAMES[b.t]}</span>
+        <span class="eb-tools">${moves("blocks", i, n)}${tool("dup", "blocks", i, "Duplicate", ICON.dup)}${tool("del", "blocks", i, "Delete", ICON.del)}</span></div>
+      <div class="eb-body">${(BODY[b.t] as (b: Block, p: string) => string)(b, `blocks.${i}`)}</div>
+      <div class="eb-err" hidden></div>
+    </div>`;
+  }
+
+  function drawForm() {
+    cards.innerHTML = messageCard() + (state.blocks.map(blockCard).join("") || '<p class="eb-empty">No blocks yet. Add one below.</p>');
+  }
+
+
+  const quote = (v: string) => (/[\s\]]/.test(v) || !v ? `"${v.replace(/"/g, "")}"` : v);
+  function tag(name: string, attrs: [string, unknown][]) {
+    const set = attrs.map(([k, v]) => [k, typeof v === "string" ? v.trim() : v] as const).filter(([, v]) => v);
+    return `[${name}${set.map(([k, v]) => ` ${k}=${quote(String(v))}`).join("")}]`;
+  }
+
+  function btnTag(b: Btn, bad: (msg: string) => void) {
+    // without its target the bot would read these as role buttons, so the parser can't catch them
+    if (b.kind === "url" && !b.url.trim()) bad("Link buttons need a URL.");
+    if (b.kind === "template" && !b.template.trim()) bad("Template buttons need a template ID.");
+    return tag("button", [
+      ["role", b.kind === "role" && b.role],
+      ["template", b.kind === "template" && b.template],
+      ["url", b.kind === "url" && b.url],
+      ["color", b.kind !== "url" && b.color !== "blurple" && b.color],
+      ["mode", b.kind === "role" && b.mode !== "toggle" && b.mode],
+      ["emoji", b.emoji],
+      ["disabled", b.disabled && "true"],
+    ]) + b.label.trim() + "[/button]";
+  }
+
+  function blockMarkup(b: Block, bad: (msg: string) => void) {
+    switch (b.t) {
+      case "text": return b.text.replace(/^(\s*\n)+/, "").trimEnd();
+      case "buttons": return b.btns.map(x => btnTag(x, bad)).join(" ");
+      case "section": {
+        const lines = b.text.split("\n").map(l => l.trim()).filter(Boolean);
+        if (b.acc === "thumb" && b.thumb.description.trim().length > 256) bad("Alt text has to be 256 characters or fewer.");
+        const acc = b.acc === "thumb"
+          ? tag("thumbnail", [["url", b.thumb.url], ["description", b.thumb.description], ["spoiler", b.thumb.spoiler && "true"]])
+          : btnTag(b.btn, bad);
+        return ["[section]", ...lines, acc, "[/section]"].join("\n");
+      }
+      case "image": return tag("image", [["url", b.url], ["spoiler", b.spoiler && "true"]]);
+      case "gallery": return ["[gallery]", ...b.items.map(it => tag("item", [["url", it.url], ["spoiler", it.spoiler && "true"]])), "[/gallery]"].join("\n");
+      case "sep": return b.size === "large" && b.visible ? "---" : tag("separator", [["size", b.size === "small" && "small"], ["visible", !b.visible && "false"]]);
+    }
+  }
+
+  function headerMarkup() {
+    const t = state.template, w = state.webhook;
+    if (state.mode === "template") {
+      return tag("template", [["id", t.id], ["stateful", t.stateful && "true"], ["on", t.stateful && t.on !== "blurple" && t.on],
+        ["off", t.stateful && t.off !== "grey" && t.off], ["replace", t.replace && "true"]]);
+    }
+    return w.name.trim() || w.avatar.trim() ? tag("webhook", [["name", w.name], ["avatar", w.avatar]]) : "";
+  }
+
+
+  const PANEL = -2;
+  const where = (b: number) => b === -1 ? "Message" : `Block ${b + 1} (${NAMES[state.blocks[b].t]})`;
+
+  function update() {
+    const chunks: { b: number; text: string }[] = [], errs: { b: number; msg: string }[] = [];
+    const head = headerMarkup();
+    if (head) chunks.push({ b: -1, text: head });
+    state.blocks.forEach((b, i) => {
+      const text = blockMarkup(b, msg => errs.push({ b: i, msg }));
+      if (text) chunks.push({ b: i, text });
+    });
+    markup = chunks.map(c => c.text).join("\n\n");
+
+    // the parser reports markup line numbers; map them back to the block that produced the line
+    const ends: { b: number; to: number }[] = [];
+    let line = 0;
+    for (const c of chunks) { line += c.text.split("\n").length; ends.push({ b: c.b, to: line }); line++; }
+    const blockAt = (n: number) => ends.find(e => n <= e.to)?.b ?? PANEL;
+
+    const res = parse(markup);
+    for (const e of res.errors) {
+      const m = e.match(/^Line (\d+): (.*)$/);
+      const b = m ? blockAt(+m[1]) : PANEL;
+      const msg = (m ? m[2] : e).replace(/on line (\d+)/, (_, l) => blockAt(+l) === b ? "in this block" : `in ${where(blockAt(+l))}`);
+      errs.push({ b, msg: cap(msg) });
+    }
+
+    for (const card of cards.querySelectorAll<HTMLElement>(":scope > [data-b]")) {
+      const mine = errs.filter(e => e.b === +card.dataset.b!);
+      const box = card.querySelector<HTMLElement>(":scope > .eb-err")!;
+      card.classList.toggle("bad", mine.length > 0);
+      box.hidden = !mine.length;
+      box.innerHTML = mine.map(e => `<p>${esc(e.msg)}</p>`).join("");
+    }
+
+    const tpl = state.mode === "template", stateful = tpl && state.template.stateful;
+    const shown = errs.slice(0, 5);
+    dm.hidden = !errs.length;
+    dm.innerHTML = `<b>✉ DM from Roler</b>This ${tpl ? "template" : "panel"} wouldn't be accepted yet:<ul>${shown.map(e =>
+      `<li>${e.b === PANEL ? "" : `${esc(where(e.b))}: `}${esc(e.msg)}</li>`).join("")}</ul>${errs.length > shown.length ? `and ${errs.length - shown.length} more.` : ""}`;
+
+    const body = render(res.comps, stateful ? { stateful: true, on: state.template.on, off: state.template.off, has } : {});
+    const foot = tpl ? { foot: `<div class="dc-foot">${EYE}Only you can see this · <span class="lnk">Dismiss message</span></div>` } : {};
+    msgEl.innerHTML = res.comps.length ? messageHtml(res.meta, body, foot) : "";
+    note.textContent = stateful ? "Click role buttons to try the stateful colors" : tpl ? "Shown privately to whoever opens it" : "";
+
+    src.innerHTML = markup ? highlight(markup) : '<span class="eo-empty">Add a block to get markup.</span>';
+    copyBtn.disabled = dlBtn.disabled = !markup;
+    hint.innerHTML = `Send this as a Discord message, then right-click it › <b>Apps</b> › <b>Roler</b> › <b>${tpl ? "Define as Template" : "Create Role Panel"}</b>.`;
+    saveDraft();
+  }
+
+  // markup → blocks, through the same parser the preview uses; returns what it flagged in the pasted text
+  function loadMarkup(text: string) {
+    const res = parse(text);
+    const { template: t, webhook: w } = res.meta;
+    const yes = (v?: string) => v?.toLowerCase() === "true";
+    const color = (v: string | undefined, fallback: string) => {
+      const c = (v || "").toLowerCase().replace("gray", "grey");
+      return COLORS.includes(c) ? c : fallback;
+    };
+    const media = (a: Record<string, string> = {}) => ({ url: a.url || "", spoiler: yes(a.spoiler) });
+    const toBtn = (b: Button): Btn => ({
+      label: b.label, emoji: b.emoji, kind: b.kind, role: b.role || "", template: b.template || "", url: b.url || "",
+      color: b.color, mode: ["toggle", "add", "remove"].includes(b.mode) ? b.mode : "toggle", disabled: b.disabled,
+    });
+    Object.assign(state, {
+      mode: t ? "template" : "panel",
+      webhook: { name: w?.name || "", avatar: w?.avatar || "" },
+      template: { id: t?.id || "", stateful: yes(t?.stateful), on: color(t?.on, "blurple"), off: color(t?.off, "grey"), replace: yes(t?.replace) },
+      blocks: res.comps.map((c): Block => {
+        switch (c.t) {
+          case "text": return { t: "text", text: c.lines.join("\n") };
+          case "row": return { t: "buttons", btns: c.btns.map(toBtn) };
+          case "sep": return { t: "sep", size: c.size, visible: c.visible };
+          case "gallery": return c.image ? { t: "image", ...media(c.items[0]) } : { t: "gallery", items: c.items.map(a => media(a)) };
+          case "section": {
+            const thumb = c.acc?.t === "thumb" ? c.acc.a : {};
+            return {
+              t: "section", text: c.texts.join("\n"), acc: c.acc?.t === "btn" ? "btn" : "thumb",
+              thumb: { ...media(thumb), description: thumb.description || "" },
+              btn: c.acc?.t === "btn" ? toBtn(c.acc.b) : btn(),
+            };
+          }
+        }
+      }),
+    });
+    has.clear();
+    drawForm();
+    update();
+    return res.errors;
+  }
+
+
+  cards.addEventListener("input", e => {
+    const el = e.target as HTMLInputElement;
+    const path = el.dataset.path;
+    if (!path) return;
+    const [o, k] = at(path);
+    o[k] = el.type === "checkbox" ? el.checked : el.value;
+    if (el.hasAttribute("data-re")) {
+      drawForm();
+      cards.querySelector<HTMLElement>(`[data-path="${path}"]${el.type === "radio" ? `[value="${el.value}"]` : ""}`)?.focus();
+    }
+    update();
+  });
+
+  root.addEventListener("click", e => {
+    const b = (e.target as Element).closest<HTMLButtonElement>("button[data-act]");
+    if (!b) return;
+    const { act, list: lp = "", kind = "" } = b.dataset;
+    const list = get(lp) as unknown[], i = Number(b.dataset.i);
+    let refocus = "";
+    if (act === "add") list.push(NEW[kind]());
+    else if (act === "del") list.splice(i, 1);
+    else if (act === "dup") list.splice(i + 1, 0, structuredClone(list[i]));
+    else {
+      const j = act === "up" ? i - 1 : i + 1;
+      [list[i], list[j]] = [list[j], list[i]];
+      refocus = `[data-act="${act}"][data-list="${lp}"][data-i="${j}"]:not(:disabled)`;
+    }
+    drawForm();
+    update();
+    if (act === "add") {
+      const first = cards.querySelector<HTMLElement>(`[data-path^="${lp}.${list.length - 1}."]`);
+      first?.closest(".eb")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      first?.focus({ preventScroll: true });
+    } else if (refocus) cards.querySelector<HTMLElement>(refocus)?.focus();
+  });
+
+  msgEl.addEventListener("click", e => {
+    const b = (e.target as Element).closest<HTMLElement>("button.dc-btn");
+    if (!b || b.getAttribute("aria-disabled") || b.dataset.kind !== "role") return;
+    if (state.mode !== "template" || !state.template.stateful) return;
+    const key = b.dataset.key!, mode = b.dataset.mode;
+    if (mode === "add") has.add(key);
+    else if (mode === "remove") has.delete(key);
+    else if (has.has(key)) has.delete(key);
+    else has.add(key);
+    update();
+  });
+
+  let copyTimer: number | undefined;
+  copyBtn.addEventListener("click", async () => {
+    let ok = true;
+    try { await navigator.clipboard.writeText(markup); } catch { ok = false; }
+    copyBtn.textContent = ok ? "Copied" : "Couldn't copy";
+    clearTimeout(copyTimer);
+    copyTimer = window.setTimeout(() => { copyBtn.textContent = "Copy"; }, 1500);
+  });
+
+  dlBtn.addEventListener("click", () => {
+    const name = (state.mode === "template" && state.template.id.replace(/[^\w-]/g, "")) || "roler-panel";
+    const url = URL.createObjectURL(new Blob([markup + "\n"], { type: "text/plain;charset=utf-8" }));
+    Object.assign(document.createElement("a"), { href: url, download: `${name}.txt` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  });
+
+  const importBox = $("ei"), importSrc = $("ei-src") as HTMLTextAreaElement, importErr = $("ei-err"), importOpen = $("ei-open");
+  function showImport(open: boolean) {
+    importBox.hidden = !open;
+    importOpen.setAttribute("aria-expanded", String(open));
+    if (open) importSrc.focus();
+    else { importSrc.value = ""; importErr.hidden = true; }
+  }
+  importOpen.addEventListener("click", () => showImport(importBox.hidden));
+  $("ei-cancel").addEventListener("click", () => showImport(false));
+  $("ei-load").addEventListener("click", () => {
+    if (!importSrc.value.trim()) return importSrc.focus();
+    const errors = loadMarkup(importSrc.value);
+    if (!errors.length) return showImport(false);
+    // keep the paste open so its line numbers still mean something
+    importErr.hidden = false;
+    importErr.innerHTML = `<p>Loaded. Roler flagged these in what you pasted, and anything it couldn't read was left out:</p><ul>${errors.map(e => `<li>${esc(e)}</li>`).join("")}</ul>`;
+  });
+
+  $("eb-new").addEventListener("click", () => {
+    if (!confirm("Clear every block and setting? Your saved draft is replaced too.")) return;
+    Object.assign(state, blank());
+    has.clear();
+    drawForm();
+    update();
+  });
+
+  const draft = readDraft();
+  if (Array.isArray(draft?.blocks)) Object.assign(state, draft);
+  try {
+    drawForm();
+    update();
+  } catch {
+    // a draft from an older version of the editor that no longer fits the form
+    Object.assign(state, blank());
+    drawForm();
+    update();
+  }
+</script>

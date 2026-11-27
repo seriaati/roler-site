@@ -24,7 +24,7 @@ type Comp =
   | { t: 'text'; lines: string[] }
   | { t: 'sep'; size: 'small' | 'large'; visible: boolean }
   | { t: 'row'; btns: Button[]; n: number }
-  | { t: 'gallery'; items: Attrs[] }
+  | { t: 'gallery'; items: Attrs[]; image?: boolean }
   | { t: 'section'; texts: string[]; acc: Accessory | null };
 
 export interface Parsed {
@@ -152,7 +152,7 @@ export function parse(src: string): Parsed {
       flushText(); flushRow();
       const a = attrs(m[1]);
       if (!isUrl(a.url)) err(n, `[image] needs a url starting with http:// or https://.`);
-      comps.push({ t: 'gallery', items: [a] });
+      comps.push({ t: 'gallery', items: [a], image: true });
       continue;
     }
     if (/^\[gallery\]$/i.test(line)) {
