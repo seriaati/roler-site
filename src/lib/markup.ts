@@ -241,10 +241,20 @@ export function parse(src: string): Parsed {
 
 /* ---------- renderer ---------- */
 
+// a custom emoji drawn from Discord's CDN, falling back to its initial if the ID doesn't resolve
+function customEmoji(name: string, id: string, animated: boolean) {
+  return `<span class="dc-cemoji" title=":${esc(name)}:"><img src="https://cdn.discordapp.com/emojis/${id}.${animated ? 'gif' : 'webp'}?size=48" alt=":${esc(name)}:">${esc(name[0].toUpperCase())}</span>`;
+}
+
 function inline(s: string) {
   return esc(s)
-    .replace(/&lt;a?:(\w+):\d+&gt;/g, (_, nm: string) => `<span class="dc-cemoji" title=":${nm}:">${nm[0].toUpperCase()}</span>`)
+    .replace(/&lt;(a?):(\w+):(\d+)&gt;/g, (_, a: string, nm: string, id: string) => customEmoji(nm, id, !!a))
+    .replace(/&lt;@&amp;\d+&gt;/g, '<span class="dc-mention">@role</span>')
+    .replace(/&lt;@!?\d+&gt;/g, '<span class="dc-mention">@user</span>')
+    .replace(/&lt;#\d+&gt;/g, '<span class="dc-mention">#channel</span>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\|\|(.+?)\|\|/g, '<span class="dc-spoiler">$1</span>')
     .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
     .replace(/__(.+?)__/g, '<u>$1</u>')
     .replace(/\*(.+?)\*/g, '<i>$1</i>')
@@ -252,15 +262,16 @@ function inline(s: string) {
 }
 
 function textHtml(lines: string[]) {
-  let out = '', list = false;
+  let out = '', list = '';
   for (const l of lines) {
-    const li = l.match(/^[-*] (.*)$/);
+    const li = l.match(/^([-*]|\d+\.) (.*)$/);
+    const kind = li ? (li[1].endsWith('.') ? 'ol' : 'ul') : '';
+    if (list && list !== kind) { out += `</${list}>`; list = ''; }
     if (li) {
-      if (!list) { out += '<ul>'; list = true; }
-      out += `<li>${inline(li[1])}</li>`;
+      if (!list) { out += `<${kind}>`; list = kind; }
+      out += `<li>${inline(li[2])}</li>`;
       continue;
     }
-    if (list) { out += '</ul>'; list = false; }
     let m;
     if ((m = l.match(/^### (.*)$/))) out += `<h3>${inline(m[1])}</h3>`;
     else if ((m = l.match(/^## (.*)$/))) out += `<h2>${inline(m[1])}</h2>`;
@@ -269,7 +280,7 @@ function textHtml(lines: string[]) {
     else if ((m = l.match(/^> (.*)$/))) out += `<blockquote>${inline(m[1])}</blockquote>`;
     else out += `<p>${inline(l)}</p>`;
   }
-  if (list) out += '</ul>';
+  if (list) out += `</${list}>`;
   return `<div class="dc-text">${out}</div>`;
 }
 
@@ -289,23 +300,28 @@ function hue(s: string) {
 }
 
 // an image tile; if the picture can't load, the tile keeps its file name on a tinted background
-function media(url: string | undefined, cls: string) {
-  const h = hue(url || 'x'), a = 190 + h % 40, b = 205 + (h >> 4) % 40;
+function media(url: string | undefined, cls: string, a: Attrs = {}) {
+  const h = hue(url || 'x'), h1 = 190 + h % 40, h2 = 205 + (h >> 4) % 40;
   const name = (url || '').split(/[/?#]/).filter(Boolean).pop() || 'image';
-  const img = url && isUrl(url) ? `<img src="${esc(photoSrc(url))}" alt="" loading="lazy">` : '';
-  return `<div class="${cls} dc-ph" style="background:linear-gradient(135deg,hsl(${a} 32% 30%),hsl(${b} 38% 18%))">${img}${esc(name)}</div>`;
+  const spoiler = String(a.spoiler).toLowerCase() === 'true';
+  const img = url && isUrl(url) ? `<img src="${esc(photoSrc(url))}" alt="${esc(a.description || '')}" loading="lazy">` : '';
+  return `<div class="${cls} dc-ph${spoiler ? ' sp' : ''}" style="background:linear-gradient(135deg,hsl(${h1} 32% 30%),hsl(${h2} 38% 18%))">${img}<span>${esc(name)}</span>${spoiler ? '<b class="dc-spl">Spoiler</b>' : ''}</div>`;
 }
 if (typeof window !== 'undefined') {
   addEventListener('error', e => {
     const t = e.target;
-    if (t instanceof HTMLImageElement && t.matches('.dc-ph > img, .dc-av > img')) t.remove();
+    if (t instanceof HTMLImageElement && t.matches('.dc-ph > img, .dc-av > img, .dc-cemoji > img')) t.remove();
   }, true);
+  addEventListener('click', e => {
+    (e.target as Element).closest?.('.dc-ph.sp, .dc-spoiler')?.classList.add('rev');
+  });
 }
 
+// same forms the bot accepts: <:name:id>, <a:name:id>, and the bracketless name:id / a:name:id
 function emojiHtml(e: string) {
   if (!e) return '';
-  const m = e.match(/^<a?:(\w+):\d+>$/);
-  return m ? `<span class="dc-cemoji" title=":${m[1]}:">${m[1][0].toUpperCase()}</span>` : `<span>${esc(e)}</span>`;
+  const m = e.match(/^<?(?:(a)?:)?([^:<>]+):(\d+)>?$/);
+  return m ? customEmoji(m[2], m[3], !!m[1]) : `<span>${esc(e)}</span>`;
 }
 
 function btnHtml(b: Button, opts: RenderOpts) {
@@ -327,10 +343,10 @@ export function render(comps: Comp[], opts: RenderOpts = {}) {
       case 'row': return `<div class="dc-row">${c.btns.map(b => btnHtml(b, opts)).join('')}</div>`;
       case 'gallery': {
         const k = c.items.length;
-        return `<div class="dc-gal${k === 1 ? ' one' : ''}" style="--cols:${k === 1 ? 1 : k === 2 || k === 4 ? 2 : 3}">${c.items.map(it => media(it.url, 'dc-img')).join('')}</div>`;
+        return `<div class="dc-gal${k === 1 ? ' one' : ''}" data-n="${k}" style="--cols:${k === 1 ? 1 : k === 2 || k === 4 ? 2 : 3}">${c.items.map(it => media(it.url, 'dc-img', it)).join('')}</div>`;
       }
       case 'section': {
-        const acc = !c.acc ? '' : c.acc.t === 'thumb' ? media(c.acc.a.url, 'dc-thumb') : btnHtml(c.acc.b, opts);
+        const acc = !c.acc ? '' : c.acc.t === 'thumb' ? media(c.acc.a.url, 'dc-thumb', c.acc.a) : btnHtml(c.acc.b, opts);
         return `<div class="dc-section">${textHtml(c.texts)}<div>${acc}</div></div>`;
       }
     }
