@@ -136,7 +136,7 @@ export function parse(src: string): Parsed {
     }
     if ((m = line.match(/^\[webhook\b([^\]]*)\]$/i))) {
       const a = attrs(m[1]);
-      if (!a.name || a.name.length > 80) err(n, `[webhook] needs a name between 1 and 80 characters.`);
+      if (a.name !== undefined && (!a.name || a.name.length > 80)) err(n, `the [webhook] name has to be 1 to 80 characters.`);
       if (a.avatar && !isUrl(a.avatar)) err(n, `the [webhook] avatar has to be an http:// or https:// link.`);
       meta.webhook = a;
       continue;
@@ -339,12 +339,13 @@ export function render(comps: Comp[], opts: RenderOpts = {}) {
 
 // a whole message: avatar, name, APP tag and timestamp around the rendered body
 export function messageHtml(meta: Parsed['meta'], body: string, extra: { time?: string; edited?: boolean; foot?: string } = {}) {
-  const wh = meta.webhook?.name;
-  const avatar = wh && isUrl(meta.webhook!.avatar) ? `<img src="${esc(photoSrc(meta.webhook!.avatar))}" alt="">` : '';
-  const av = wh
-    ? `<div class="dc-av wh">${avatar}${esc(wh[0].toUpperCase())}</div>`
-    : `<div class="dc-av"><img src="/logo.png" alt=""></div>`;
-  return `<div class="dc-msg">${av}<div class="dc-main"><div class="dc-head"><b>${esc(wh || 'Roler')}</b><em>APP</em><time>${extra.time || now()}</time>${extra.edited ? '<span class="ed">(edited)</span>' : ''}</div><div class="dc-body">${body}</div>${extra.foot || ''}</div></div>`;
+  const name = meta.webhook?.name || 'Roler', avatar = meta.webhook?.avatar;
+  const av = isUrl(avatar)
+    ? `<div class="dc-av wh"><img src="${esc(photoSrc(avatar!))}" alt="">${esc(name[0].toUpperCase())}</div>`
+    : meta.webhook?.name
+      ? `<div class="dc-av wh">${esc(name[0].toUpperCase())}</div>`
+      : `<div class="dc-av"><img src="/logo.png" alt=""></div>`;
+  return `<div class="dc-msg">${av}<div class="dc-main"><div class="dc-head"><b>${esc(name)}</b><em>APP</em><time>${extra.time || now()}</time>${extra.edited ? '<span class="ed">(edited)</span>' : ''}</div><div class="dc-body">${body}</div>${extra.foot || ''}</div></div>`;
 }
 
 // syntax colors for the editors and template views
