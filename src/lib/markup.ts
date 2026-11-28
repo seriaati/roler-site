@@ -1,6 +1,6 @@
 // Roler markup in the browser: a parser that follows the bot's documented validation rules,
-// and a renderer that draws the result as a Discord message. Used by the playground and the
-// reusable-templates demo.
+// and a renderer that draws the result as a Discord message. Used by the panel editor and
+// the reusable-templates demo.
 
 export type Attrs = Record<string, string>;
 type Color = 'blurple' | 'green' | 'red' | 'grey';
@@ -284,15 +284,6 @@ function textHtml(lines: string[]) {
   return `<div class="dc-text">${out}</div>`;
 }
 
-// Unsplash photos used by the playground presets, served from /img instead of hotlinking
-const PHOTOS: Record<string, string> = {
-  'photo-1522120657009-060ca01afcd6': '/img/owl.jpg',
-  'photo-1593305841991-05c297ba4575': '/img/setup.jpg',
-  'photo-1746635732312-0083b7f9423f': '/img/cards.jpg',
-  'photo-1612287230202-1ff1d85d1bdf': '/img/controller.jpg',
-};
-const photoSrc = (url: string) => PHOTOS[(url.match(/unsplash\.com\/(photo-[\w-]+)/) || [])[1]] || url;
-
 function hue(s: string) {
   let h = 0;
   for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -304,7 +295,7 @@ function media(url: string | undefined, cls: string, a: Attrs = {}) {
   const h = hue(url || 'x'), h1 = 190 + h % 40, h2 = 205 + (h >> 4) % 40;
   const name = (url || '').split(/[/?#]/).filter(Boolean).pop() || 'image';
   const spoiler = String(a.spoiler).toLowerCase() === 'true';
-  const img = url && isUrl(url) ? `<img src="${esc(photoSrc(url))}" alt="${esc(a.description || '')}" loading="lazy">` : '';
+  const img = url && isUrl(url) ? `<img src="${esc(url)}" alt="${esc(a.description || '')}" loading="lazy">` : '';
   return `<div class="${cls} dc-ph${spoiler ? ' sp' : ''}" style="background:linear-gradient(135deg,hsl(${h1} 32% 30%),hsl(${h2} 38% 18%))">${img}<span>${esc(name)}</span>${spoiler ? '<b class="dc-spl">Spoiler</b>' : ''}</div>`;
 }
 if (typeof window !== 'undefined') {
@@ -357,7 +348,7 @@ export function render(comps: Comp[], opts: RenderOpts = {}) {
 export function messageHtml(meta: Parsed['meta'], body: string, extra: { time?: string; edited?: boolean; foot?: string } = {}) {
   const name = meta.webhook?.name || 'Roler', avatar = meta.webhook?.avatar;
   const av = isUrl(avatar)
-    ? `<div class="dc-av wh"><img src="${esc(photoSrc(avatar!))}" alt="">${esc(name[0].toUpperCase())}</div>`
+    ? `<div class="dc-av wh"><img src="${esc(avatar!)}" alt="">${esc(name[0].toUpperCase())}</div>`
     : meta.webhook?.name
       ? `<div class="dc-av wh">${esc(name[0].toUpperCase())}</div>`
       : `<div class="dc-av"><img src="/logo.png" alt=""></div>`;
