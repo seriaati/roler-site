@@ -179,7 +179,7 @@ import Logo from "../components/Logo.astro";
 
   const BODY: { [K in Block["t"]]: (b: Extract<Block, { t: K }>, p: string) => string } = {
     text: (_, p) => area("Markdown", `${p}.text`, "## Heading\nSome text", MARKDOWN_HELP),
-    buttons: (b, p) => `<div class="ebl">${b.btns.map((_, j) => `<div class="ebn">
+    buttons: (b, p) => `<div class="ebl">${b.btns.map((_, j) => `<div class="ebn" data-item="${p}.btns.${j}">
         <div class="ebn-head"><span>Button ${j + 1}</span><span class="eb-tools">${moves(`${p}.btns`, j, b.btns.length, true)}${tool("del", `${p}.btns`, j, "Remove button", ICON.del)}</span></div>
         ${btnFields(`${p}.btns.${j}`)}
       </div>`).join("")}</div>
@@ -190,7 +190,7 @@ import Logo from "../components/Logo.astro";
         ? `<div class="eg">${input("Image URL", `${p}.thumb.url`, "https://", "ef-wide")}${input("Alt text", `${p}.thumb.description`, "Optional")}${check("Spoiler", `${p}.thumb.spoiler`)}</div>`
         : `<div class="ebn">${btnFields(`${p}.btn`)}</div>`}`,
     image: (_, p) => `<div class="eg">${input("Image URL", `${p}.url`, "https://", "ef-wide")}${check("Spoiler", `${p}.spoiler`)}</div>`,
-    gallery: (b, p) => `<div class="ebl">${b.items.map((_, j) => `<div class="egi">
+    gallery: (b, p) => `<div class="ebl">${b.items.map((_, j) => `<div class="egi" data-item="${p}.items.${j}">
         ${input(`Image ${j + 1}`, `${p}.items.${j}.url`, "https://")}${check("Spoiler", `${p}.items.${j}.spoiler`)}
         <span class="eb-tools">${moves(`${p}.items`, j, b.items.length)}${tool("del", `${p}.items`, j, "Remove image", ICON.del)}</span>
       </div>`).join("")}</div>
@@ -218,7 +218,7 @@ import Logo from "../components/Logo.astro";
 
   function blockCard(b: Block, i: number) {
     const n = state.blocks.length;
-    return `<div class="eb" data-b="${i}">
+    return `<div class="eb" data-b="${i}" data-item="blocks.${i}">
       <div class="eb-head"><span class="eb-name"><span class="eb-num">${i + 1}</span>${NAMES[b.t]}</span>
         <span class="eb-tools">${moves("blocks", i, n)}${tool("dup", "blocks", i, "Duplicate", ICON.dup)}${tool("del", "blocks", i, "Delete", ICON.del)}</span></div>
       <div class="eb-body">${(BODY[b.t] as (b: Block, p: string) => string)(b, `blocks.${i}`)}</div>
@@ -323,7 +323,15 @@ import Logo from "../components/Logo.astro";
 
     const body = render(res.comps, stateful ? { stateful: true, on: state.template.on, off: state.template.off, has } : {});
     const foot = tpl ? { foot: `<div class="dc-foot">${EYE}Only you can see this · <span class="lnk">Dismiss message</span></div>` } : {};
+    const oldColors = [...msgEl.querySelectorAll(".dc-btn")].map(b => getComputedStyle(b).backgroundColor);
     msgEl.innerHTML = res.comps.length ? messageHtml(res.meta, body, foot) : "";
+    // the preview is rebuilt each time, so CSS transitions never see a color change; cross-fade it instead.
+    // Buttons are matched by position, which only holds while the count is unchanged
+    const btns = msgEl.querySelectorAll(".dc-btn");
+    if (btns.length === oldColors.length) btns.forEach((b, i) => {
+      const now = getComputedStyle(b).backgroundColor;
+      if (now !== oldColors[i]) motion(b, [{ backgroundColor: oldColors[i] }, { backgroundColor: now }], 260);
+    });
     note.textContent = stateful ? "Click role buttons to try the stateful colors" : tpl ? "Shown privately to whoever opens it" : "";
 
     src.innerHTML = markup ? highlight(markup) : '<span class="eo-empty">Add a block to get markup.</span>';
@@ -379,35 +387,127 @@ import Logo from "../components/Logo.astro";
     const path = el.dataset.path;
     if (!path) return;
     const [o, k] = at(path);
+    const was = o[k];
     o[k] = el.type === "checkbox" ? el.checked : el.value;
-    if (el.hasAttribute("data-re")) {
-      drawForm();
-      cards.querySelector<HTMLElement>(`[data-path="${path}"]${el.type === "radio" ? `[value="${el.value}"]` : ""}`)?.focus();
-    }
-    update();
+    if (el.closest(".esw")) motion(el, [{ transform: "scale(.8)" }, { transform: "scale(1.12)", offset: .6 }, { transform: "none" }], 280);
+    if (el.hasAttribute("data-re")) redrawFrom(el, path, was);
+    else update();
   });
 
-  root.addEventListener("click", e => {
-    const b = (e.target as Element).closest<HTMLButtonElement>("button[data-act]");
-    if (!b) return;
-    const { act, list: lp = "", kind = "" } = b.dataset;
-    const list = get(lp) as unknown[], i = Number(b.dataset.i);
-    let refocus = "";
-    if (act === "add") list.push(NEW[kind]());
-    else if (act === "del") list.splice(i, 1);
-    else if (act === "dup") list.splice(i + 1, 0, structuredClone(list[i]));
-    else {
-      const j = act === "up" ? i - 1 : i + 1;
-      [list[i], list[j]] = [list[j], list[i]];
-      refocus = `[data-act="${act}"][data-list="${lp}"][data-i="${j}"]:not(:disabled)`;
-    }
+  // WAAPI animations aren't covered by the stylesheet's reduced-motion rule, so they check it here
+  const stillMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  function motion(el: Element | null, frames: Keyframe[], ms = 220) {
+    if (!el || stillMotion.matches) return Promise.resolve();
+    return el.animate(frames, { duration: ms, easing: "cubic-bezier(.2, .8, .2, 1)" }).finished.then(() => {}, () => {});
+  }
+  const appear = (el: Element | null) => motion(el, [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }]);
+
+  // ease a box from the height it had to the height it has now; clipped meanwhile so content can't spill
+  function settleHeight(el: HTMLElement, from: number) {
+    const to = el.getBoundingClientRect().height;
+    if (Math.abs(to - from) < 1 || stillMotion.matches) return;
+    el.style.overflow = "hidden";
+    motion(el, [{ height: `${from}px` }, { height: `${to}px` }], 260).then(() => { el.style.overflow = ""; });
+  }
+
+  type Box = { left: number; top: number; width: number; height: number };
+  function boxIn(el: Element, parent: HTMLElement): Box {
+    const r = el.getBoundingClientRect(), p = parent.getBoundingClientRect();
+    return { left: r.left - p.left - parent.clientLeft, top: r.top - p.top - parent.clientTop, width: r.width, height: r.height };
+  }
+
+  // the form is rebuilt on every switch, so the highlight can't transition on its own: a stand-in pill
+  // travels from the old option to the new one while the real highlight is hidden
+  function slidePill(seg: HTMLElement, from: Box) {
+    const to = boxIn(seg.querySelector("input:checked + span")!, seg);
+    const px = (b: Box) => ({ left: `${b.left}px`, top: `${b.top}px`, width: `${b.width}px`, height: `${b.height}px` });
+    const pill = Object.assign(document.createElement("i"), { className: "eseg-pill" });
+    Object.assign(pill.style, px(to));
+    seg.append(pill);
+    seg.classList.add("sliding");
+    motion(pill, [px(from), px(to)], 260).then(() => { pill.remove(); seg.classList.remove("sliding"); });
+  }
+
+  // a control that changes which fields show: the card eases to its new height, the fields after the control
+  // fade in, and a segmented switch slides its highlight across
+  function redrawFrom(el: HTMLInputElement, path: string, was: unknown) {
+    const card = el.closest<HTMLElement>("[data-item], [data-b]")!;
+    const cardSel = card.dataset.item ? `[data-item="${card.dataset.item}"]` : `[data-b="${card.dataset.b}"]`;
+    const fromH = card.getBoundingClientRect().height;
+    const seg = el.closest<HTMLElement>(".eseg");
+    const oldSpan = seg?.querySelector(`input[value="${was}"] + span`);
+    const pillFrom = seg && oldSpan ? boxIn(oldSpan, seg) : null;
     drawForm();
     update();
+    const now = cards.querySelector<HTMLElement>(`[data-path="${path}"]${el.type === "radio" ? `[value="${el.value}"]` : ""}`);
+    now?.focus();
+    if (!now || stillMotion.matches) return;
+    const box = cards.querySelector<HTMLElement>(cardSel);
+    if (box) settleHeight(box, fromH);
+    for (let n = now.closest(".ef")?.nextElementSibling; n; n = n.nextElementSibling) appear(n);
+    if (pillFrom) slidePill(now.closest<HTMLElement>(".eseg")!, pillFrom);
+  }
+
+  // a new item grows open so the list below makes room instead of jumping, and its border glows for a moment
+  function arrive(el: HTMLElement | null) {
+    if (!el || stillMotion.matches) return;
+    const h = el.getBoundingClientRect().height, edge = getComputedStyle(el).borderColor;
+    el.style.overflow = "hidden";
+    motion(el, [{ height: "0px", opacity: 0 }, { height: `${h}px`, opacity: 1 }], 320).then(() => { el.style.overflow = ""; });
+    motion(el, [
+      { borderColor: "#6cc3d5", boxShadow: "0 0 0 3px rgba(108, 195, 213, .25)" },
+      { borderColor: edge, boxShadow: "0 0 0 3px rgba(108, 195, 213, 0)" },
+    ], 1100);
+  }
+  const itemAt = (list: string, k: number) => cards.querySelector<HTMLElement>(`[data-item="${list}.${k}"]`);
+
+  // FLIP: note where a list's items sit, redraw, then slide each one from its old spot.
+  // `moved` maps an old index to its new one, or -1 when the item is gone.
+  function slideAfterRedraw(list: string, moved: (k: number) => number, redraw: () => void) {
+    const tops = new Map<number, number>();
+    const own = new RegExp(`^${list.replace(/\./g, "\\.")}\\.(\\d+)$`);
+    for (const el of cards.querySelectorAll<HTMLElement>("[data-item]")) {
+      const m = el.dataset.item!.match(own);
+      if (m && moved(+m[1]) >= 0) tops.set(moved(+m[1]), el.getBoundingClientRect().top);
+    }
+    redraw();
+    for (const [k, top] of tops) {
+      const el = itemAt(list, k), dy = el ? top - el.getBoundingClientRect().top : 0;
+      if (dy) motion(el, [{ transform: `translateY(${dy}px)` }, { transform: "none" }], 260);
+    }
+  }
+
+  let removing = false;
+  root.addEventListener("click", async e => {
+    const b = (e.target as Element).closest<HTMLButtonElement>("button[data-act]");
+    if (!b || removing) return;
+    const { act, list: lp = "", kind = "" } = b.dataset;
+    const list = get(lp) as unknown[], i = Number(b.dataset.i);
+    const redraw = () => { drawForm(); update(); };
     if (act === "add") {
-      const first = cards.querySelector<HTMLElement>(`[data-path^="${lp}.${list.length - 1}."]`);
+      const shown = msgEl.querySelector(".dc-body")?.childElementCount ?? 0;
+      list.push(NEW[kind]());
+      redraw();
+      const k = list.length - 1, first = cards.querySelector<HTMLElement>(`[data-path^="${lp}.${k}."]`);
       first?.closest(".eb")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
       first?.focus({ preventScroll: true });
-    } else if (refocus) cards.querySelector<HTMLElement>(refocus)?.focus();
+      arrive(itemAt(lp, k));
+      // blocks are appended last, so whatever the preview gained is at its end
+      if (lp === "blocks") [...(msgEl.querySelector(".dc-body")?.children ?? [])].slice(shown).forEach(appear);
+    } else if (act === "dup") {
+      slideAfterRedraw(lp, k => (k > i ? k + 1 : k), () => { list.splice(i + 1, 0, structuredClone(list[i])); redraw(); });
+      appear(itemAt(lp, i + 1));
+    } else if (act === "del") {
+      // the click is ignored until the fade ends, so a double click can't remove the next item too
+      removing = true;
+      await motion(itemAt(lp, i), [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.98)" }], 150);
+      removing = false;
+      slideAfterRedraw(lp, k => (k === i ? -1 : k > i ? k - 1 : k), () => { list.splice(i, 1); redraw(); });
+    } else {
+      const j = act === "up" ? i - 1 : i + 1;
+      slideAfterRedraw(lp, k => (k === i ? j : k === j ? i : k), () => { [list[i], list[j]] = [list[j], list[i]]; redraw(); });
+      cards.querySelector<HTMLElement>(`[data-act="${act}"][data-list="${lp}"][data-i="${j}"]:not(:disabled)`)?.focus();
+    }
   });
 
   msgEl.addEventListener("click", e => {
@@ -427,6 +527,7 @@ import Logo from "../components/Logo.astro";
     let ok = true;
     try { await navigator.clipboard.writeText(markup); } catch { ok = false; }
     copyBtn.textContent = ok ? "Copied" : "Couldn't copy";
+    motion(copyBtn, [{ transform: "scale(.94)" }, { transform: "none" }], 180);
     clearTimeout(copyTimer);
     copyTimer = window.setTimeout(() => { copyBtn.textContent = "Copy"; }, 1500);
   });
