@@ -36,6 +36,19 @@ const cjkFont = lang === "zh-TW" ? "&family=Noto+Sans+TC:wght@300..700" : "";
     <meta name="twitter:card" content="summary_large_image" />
     {LANG_LIST.map(l => <link rel="alternate" hreflang={l} href={site + localePath(l, path)} />)}
     <link rel="alternate" hreflang="x-default" href={site + localePath("en", path)} />
+    {lang === "en" && (
+      <script is:inline define:vars={{ zhPath: localePath("zh-TW", path) }}>
+        // Only English (root) pages redirect, since a /zh-tw/ URL is already a choice, and a language
+        // picked in the switcher (LangSwitch.astro) always wins. Without storage the pick can't be
+        // remembered, so no redirect at all rather than one the visitor can't escape.
+        try {
+          const want = navigator.languages.find(l => /^(en|zh)\b/i.test(l));
+          if (!localStorage.getItem("roler-lang") && want && /^zh-(tw|hk|mo|hant)\b/i.test(want)) {
+            location.replace(zhPath + location.search + location.hash);
+          }
+        } catch {}
+      </script>
+    )}
     <link rel="icon" type="image/png" href="/logo.png" />
     <title>{title}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />

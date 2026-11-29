@@ -11,3 +11,10 @@ const { lang, path } = Astro.props;
 <span class="lang">{LANG_LIST.map((l, i) => (
   <>{i > 0 && " · "}<a href={localePath(l, path)} hreflang={l} lang={l} aria-current={l === lang ? "page" : undefined}>{strings(l).langName}</a></>
 ))}</span>
+
+<script>
+  // read by the redirect in Layout.astro
+  document.querySelectorAll<HTMLAnchorElement>(".lang a").forEach(a => a.addEventListener("click", () => {
+    try { localStorage.setItem("roler-lang", a.hreflang); } catch {}
+  }));
+</script>
