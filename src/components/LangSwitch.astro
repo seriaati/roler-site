@@ -1,0 +1,13 @@
+---
+import { LANG_LIST, localePath, strings, type Lang } from "../i18n";
+
+interface Props {
+  lang: Lang;
+  path: string;
+}
+const { lang, path } = Astro.props;
+---
+
+<span class="lang">{LANG_LIST.map((l, i) => (
+  <>{i > 0 && " · "}<a href={localePath(l, path)} hreflang={l} lang={l} aria-current={l === lang ? "page" : undefined}>{strings(l).langName}</a></>
+))}</span>

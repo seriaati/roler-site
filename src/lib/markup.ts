@@ -2,6 +2,10 @@
 // and a renderer that draws the result as a Discord message. Used by the panel editor and
 // the reusable-templates demo.
 
+import { pageStrings } from '../i18n';
+
+const ui = pageStrings();
+
 export type Attrs = Record<string, string>;
 type Color = 'blurple' | 'green' | 'red' | 'grey';
 
@@ -27,9 +31,15 @@ type Comp =
   | { t: 'gallery'; items: Attrs[]; image?: boolean }
   | { t: 'section'; texts: string[]; acc: Accessory | null };
 
+// line 0 means the message as a whole
+export interface MarkupError {
+  line: number;
+  msg: string;
+}
+
 export interface Parsed {
   comps: Comp[];
-  errors: string[];
+  errors: MarkupError[];
   meta: { template?: Attrs; webhook?: Attrs };
 }
 
@@ -45,8 +55,10 @@ export const esc = (s: string) =>
 
 export const now = () => {
   const t = new Date();
-  return `Today at ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+  return ui.discord.today(`${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`);
 };
+
+export const errorText = (e: MarkupError) => (e.line ? ui.markup.lineError(e.line, e.msg) : e.msg);
 
 const LINK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>';
 export const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -76,9 +88,11 @@ function buttonsIn(line: string) {
   return out.length && !rest.trim() ? out : null;
 }
 
-export function parse(src: string): Parsed {
-  const errors: string[] = [], comps: Comp[] = [], meta: Parsed['meta'] = {}, buttons: Button[] = [];
-  const err = (n: number, msg: string) => errors.push(n ? `Line ${n}: ${msg}` : msg);
+// `lineRef` words a reference from line `from` to an earlier line `at`; the editor names blocks instead
+export function parse(src: string, lineRef = (at: number, _from: number) => ui.markup.onLine(at)): Parsed {
+  const errors: MarkupError[] = [], comps: Comp[] = [], meta: Parsed['meta'] = {}, buttons: Button[] = [];
+  const say = ui.markup;
+  const err = (line: number, msg: string) => errors.push({ line, msg });
   const lines = src.replace(/\r/g, '').split('\n');
 
   // a template pasted inside a ``` code block still works
@@ -92,26 +106,26 @@ export function parse(src: string): Parsed {
   const flushText = () => { if (text.length) { comps.push({ t: 'text', lines: text }); text = []; } };
   const flushRow = () => {
     if (!row) return;
-    if (row.btns.length > 5) err(row.n, `a row holds up to 5 buttons, this one has ${row.btns.length}.`);
+    if (row.btns.length > 5) err(row.n, say.rowTooMany(row.btns.length));
     rows++; comps.push(row); row = null;
   };
   const mkBtn = ({ a, label }: { a: Attrs; label: string }, n: number): Button => {
     const color = (a.color || 'blurple').toLowerCase().replace('gray', 'grey') as Color;
     const mode = (a.mode || 'toggle').toLowerCase();
     const disabled = String(a.disabled).toLowerCase() === 'true';
-    if (!COLORS.includes(color)) err(n, `"${a.color}" isn't a button color. Use blurple, green, red or grey.`);
-    if (!['toggle', 'add', 'remove'].includes(mode)) err(n, `"${a.mode}" isn't a button mode. Use toggle, add or remove.`);
+    if (!COLORS.includes(color)) err(n, say.badColor(a.color));
+    if (!['toggle', 'add', 'remove'].includes(mode)) err(n, say.badMode(a.mode));
     if (a.url) {
-      if (a.role || a.template) err(n, `a link button can't also have role= or template=.`);
-      if (!isUrl(a.url)) err(n, `link buttons need a url starting with http:// or https://.`);
+      if (a.role || a.template) err(n, say.linkWithTarget);
+      if (!isUrl(a.url)) err(n, say.linkBadUrl);
     }
     if (a.template) {
-      if (a.role) err(n, `a template button can't also have role=.`);
-      if (!label) err(n, `template buttons need a label.`);
-      if (!ID.test(a.template)) err(n, `template IDs use letters, numbers, - and _ only, up to 64 characters.`);
+      if (a.role) err(n, say.templateWithRole);
+      if (!label) err(n, say.templateNeedsLabel);
+      if (!ID.test(a.template)) err(n, say.templateBadId);
     }
-    if (!label && !a.emoji) err(n, `a button needs a label, an emoji, or both.`);
-    else if (!a.role && !a.url && !a.template && !label) err(n, `a button without role= needs a label, so Roler can match the role by name.`);
+    if (!label && !a.emoji) err(n, say.needsLabelOrEmoji);
+    else if (!a.role && !a.url && !a.template && !label) err(n, say.needsLabelForName);
     const kind = a.url ? 'url' : a.template ? 'template' : 'role';
     const b: Button = {
       label, emoji: a.emoji || '', color: COLORS.includes(color) ? color : 'blurple', mode, disabled, kind,
@@ -129,15 +143,15 @@ export function parse(src: string): Parsed {
     first = false;
     let m;
     if ((m = line.match(/^\[template\b([^\]]*)\]$/i))) {
-      if (!wasFirst) err(n, `[template] has to be the first line of the message.`);
+      if (!wasFirst) err(n, say.templateNotFirst);
       meta.template = attrs(m[1]);
-      if (!ID.test(meta.template.id || '')) err(n, `[template] needs an id made of letters, numbers, - and _, up to 64 characters.`);
+      if (!ID.test(meta.template.id || '')) err(n, say.templateTagBadId);
       continue;
     }
     if ((m = line.match(/^\[webhook\b([^\]]*)\]$/i))) {
       const a = attrs(m[1]);
-      if (a.name !== undefined && (!a.name || a.name.length > 80)) err(n, `the [webhook] name has to be 1 to 80 characters.`);
-      if (a.avatar && !isUrl(a.avatar)) err(n, `the [webhook] avatar has to be an http:// or https:// link.`);
+      if (a.name !== undefined && (!a.name || a.name.length > 80)) err(n, say.webhookName);
+      if (a.avatar && !isUrl(a.avatar)) err(n, say.webhookAvatar);
       meta.webhook = a;
       continue;
     }
@@ -151,7 +165,7 @@ export function parse(src: string): Parsed {
     if ((m = line.match(/^\[image\b([^\]]*)\]$/i))) {
       flushText(); flushRow();
       const a = attrs(m[1]);
-      if (!isUrl(a.url)) err(n, `[image] needs a url starting with http:// or https://.`);
+      if (!isUrl(a.url)) err(n, say.imageUrl);
       comps.push({ t: 'gallery', items: [a], image: true });
       continue;
     }
@@ -165,12 +179,12 @@ export function parse(src: string): Parsed {
         const im = l.match(/^\[item\b([^\]]*)\]$/i);
         if (im) {
           const a = attrs(im[1]);
-          if (!isUrl(a.url)) err(j + 1, `gallery items need a url starting with http:// or https://.`);
+          if (!isUrl(a.url)) err(j + 1, say.galleryItemUrl);
           items.push(a);
-        } else if (l) err(j + 1, `only [item] tags go inside a [gallery].`);
+        } else if (l) err(j + 1, say.galleryOnlyItems);
       }
-      if (!closed) err(n, `this [gallery] is never closed with [/gallery].`);
-      if (items.length < 1 || items.length > 10) err(n, `a gallery holds 1 to 10 items, this one has ${items.length}.`);
+      if (!closed) err(n, say.galleryUnclosed);
+      if (items.length < 1 || items.length > 10) err(n, say.galleryCount(items.length));
       comps.push({ t: 'gallery', items });
       i = j;
       continue;
@@ -186,7 +200,7 @@ export function parse(src: string): Parsed {
         const tm = l.match(/^\[thumbnail\b([^\]]*)\]$/i);
         if (tm) {
           const a = attrs(tm[1]);
-          if (!isUrl(a.url)) err(j + 1, `[thumbnail] needs a url starting with http:// or https://.`);
+          if (!isUrl(a.url)) err(j + 1, say.thumbnailUrl);
           acc = { t: 'thumb', a };
           continue;
         }
@@ -194,9 +208,9 @@ export function parse(src: string): Parsed {
         if (bs) { acc = { t: 'btn', b: mkBtn(bs[bs.length - 1], j + 1) }; continue; }
         texts.push(l);
       }
-      if (!closed) err(n, `this [section] is never closed with [/section].`);
-      if (texts.length < 1 || texts.length > 3) err(n, `a section holds 1 to 3 lines of text, this one has ${texts.length}.`);
-      if (!acc) err(n, `a section needs one [thumbnail] or [button] as its accessory.`);
+      if (!closed) err(n, say.sectionUnclosed);
+      if (texts.length < 1 || texts.length > 3) err(n, say.sectionTexts(texts.length));
+      if (!acc) err(n, say.sectionNoAccessory);
       comps.push({ t: 'section', texts, acc });
       i = j;
       continue;
@@ -210,18 +224,18 @@ export function parse(src: string): Parsed {
     }
     if ((m = line.match(/^\[\/?([a-z]+)(\s[^\]]*)?\]/i))) {
       const tag = m[1].toLowerCase();
-      if (tag === 'button') err(n, `this [button] is missing its closing [/button].`);
-      else if (tag === 'thumbnail') err(n, `[thumbnail] only works inside a [section].`);
-      else if (tag === 'item') err(n, `[item] only works inside a [gallery].`);
-      else if (!KNOWN.includes(tag)) err(n, `Roler doesn't know the [${m[1]}] tag.`);
-      else err(n, `[${m[1]}] can't go here.`);
+      if (tag === 'button') err(n, say.buttonUnclosed);
+      else if (tag === 'thumbnail') err(n, say.thumbnailOutside);
+      else if (tag === 'item') err(n, say.itemOutside);
+      else if (!KNOWN.includes(tag)) err(n, say.unknownTag(m[1]));
+      else err(n, say.misplacedTag(m[1]));
       continue;
     }
     flushRow();
     text.push(line);
   }
   flushText(); flushRow();
-  if (rows > 5) err(0, `A panel holds up to 5 rows of buttons. This one has ${rows}.`);
+  if (rows > 5) err(0, say.tooManyRows(rows));
 
   // uniqueness: role IDs, template IDs and name-matched labels; disabled buttons are exempt
   const seen = { role: new Map<string, number>(), template: new Map<string, number>(), label: new Map<string, number>() };
@@ -231,11 +245,12 @@ export function parse(src: string): Parsed {
     const k = bucket === 'label' ? b.label.toLowerCase() : b.key;
     const at = seen[bucket].get(k);
     if (at === undefined) seen[bucket].set(k, b.n);
-    else err(b.n, bucket === 'label'
-      ? `"${b.label}" is already used by a button on line ${at}. Name-matched buttons need different labels.`
-      : `this ${bucket} is already used by a button on line ${at}.`);
+    else {
+      const where = lineRef(at, b.n);
+      err(b.n, bucket === 'label' ? say.duplicateLabel(b.label, where) : bucket === 'role' ? say.duplicateRole(where) : say.duplicateTemplate(where));
+    }
   }
-  if (!comps.length && !errors.length) err(0, `The template is empty. Add some text or a button.`);
+  if (!comps.length && !errors.length) err(0, say.empty);
   return { comps, errors, meta };
 }
 
@@ -249,9 +264,9 @@ function customEmoji(name: string, id: string, animated: boolean) {
 function inline(s: string) {
   return esc(s)
     .replace(/&lt;(a?):(\w+):(\d+)&gt;/g, (_, a: string, nm: string, id: string) => customEmoji(nm, id, !!a))
-    .replace(/&lt;@&amp;\d+&gt;/g, '<span class="dc-mention">@role</span>')
-    .replace(/&lt;@!?\d+&gt;/g, '<span class="dc-mention">@user</span>')
-    .replace(/&lt;#\d+&gt;/g, '<span class="dc-mention">#channel</span>')
+    .replace(/&lt;@&amp;\d+&gt;/g, `<span class="dc-mention">${ui.discord.mentionRole}</span>`)
+    .replace(/&lt;@!?\d+&gt;/g, `<span class="dc-mention">${ui.discord.mentionUser}</span>`)
+    .replace(/&lt;#\d+&gt;/g, `<span class="dc-mention">${ui.discord.mentionChannel}</span>`)
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\|\|(.+?)\|\|/g, '<span class="dc-spoiler">$1</span>')
@@ -296,7 +311,7 @@ function media(url: string | undefined, cls: string, a: Attrs = {}) {
   const name = (url || '').split(/[/?#]/).filter(Boolean).pop() || 'image';
   const spoiler = String(a.spoiler).toLowerCase() === 'true';
   const img = url && isUrl(url) ? `<img src="${esc(url)}" alt="${esc(a.description || '')}" loading="lazy">` : '';
-  return `<div class="${cls} dc-ph${spoiler ? ' sp' : ''}" style="background:linear-gradient(135deg,hsl(${h1} 32% 30%),hsl(${h2} 38% 18%))">${img}<span>${esc(name)}</span>${spoiler ? '<b class="dc-spl">Spoiler</b>' : ''}</div>`;
+  return `<div class="${cls} dc-ph${spoiler ? ' sp' : ''}" style="background:linear-gradient(135deg,hsl(${h1} 32% 30%),hsl(${h2} 38% 18%))">${img}<span>${esc(name)}</span>${spoiler ? `<b class="dc-spl">${ui.discord.spoiler}</b>` : ''}</div>`;
 }
 if (typeof window !== 'undefined') {
   addEventListener('error', e => {
@@ -352,7 +367,7 @@ export function messageHtml(meta: Parsed['meta'], body: string, extra: { time?: 
     : meta.webhook?.name
       ? `<div class="dc-av wh">${esc(name[0].toUpperCase())}</div>`
       : `<div class="dc-av"><img src="/logo.png" alt=""></div>`;
-  return `<div class="dc-msg">${av}<div class="dc-main"><div class="dc-head"><b>${esc(name)}</b><em>APP</em><time>${extra.time || now()}</time>${extra.edited ? '<span class="ed">(edited)</span>' : ''}</div><div class="dc-body">${body}</div>${extra.foot || ''}</div></div>`;
+  return `<div class="dc-msg">${av}<div class="dc-main"><div class="dc-head"><b>${esc(name)}</b><em>APP</em><time>${extra.time || now()}</time>${extra.edited ? `<span class="ed">${ui.discord.edited}</span>` : ''}</div><div class="dc-body">${body}</div>${extra.foot || ''}</div></div>`;
 }
 
 // syntax colors for the editors and template views

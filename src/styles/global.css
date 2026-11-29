@@ -32,6 +32,13 @@
   --out: cubic-bezier(.2, .8, .2, 1);
   color-scheme: dark;
 }
+/* none of the Latin fonts carry CJK glyphs, and negative tracking crowds Han characters */
+:root:lang(zh-TW) {
+  --display: "Recursive", "Noto Sans TC", ui-monospace, monospace;
+  --ui: "Hanken Grotesk", "Noto Sans TC", system-ui, sans-serif;
+  --mono: "Fragment Mono", "Noto Sans TC", ui-monospace, "SF Mono", Menlo, monospace;
+  --tl: 0;
+}
 html, body { min-height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--display); }
 img { max-width: 100%; }
@@ -254,6 +261,17 @@ a { color: inherit; }
 .edp-home .logo { width: 26px; height: 26px; }
 .edp-link { font: 12px/1 var(--mono); color: var(--mute); text-decoration: none; transition: color .2s; }
 .edp-link:hover { color: var(--ink); }
+.edp-top .edp-link { margin-left: auto; }
+.edp-top .lang { font: 12px/1 var(--mono); color: var(--mute); }
+/* Out of flow so the hero keeps its height. It shares the hero's column, top padding and 30px first row,
+   which puts it at the right end of the Roler line. */
+.home-top { position: absolute; z-index: 1; top: clamp(40px, 9vh, 110px); left: 0; right: 0; padding: 0 clamp(16px, 5vw, 72px); font: 12px/30px var(--mono); color: var(--mute); text-align: right; pointer-events: none; }
+.home-top .lang { display: block; max-width: 64rem; margin: 0 auto; }
+.home-top a { pointer-events: auto; }
+/* keeps the hero's first row, long in markup form, from running under the picker */
+.s1-id { padding-right: 8.5rem; }
+.lang a { color: inherit; text-decoration: none; transition: color .2s; }
+.lang a:hover, .lang a[aria-current] { color: var(--ink); }
 .edp-h { margin: 0; padding-top: clamp(12px, 4vh, 40px); font-size: clamp(2rem, 4vw, 3rem); font-weight: var(--tw); line-height: 1.1; letter-spacing: var(--tl); }
 .edp { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 20px; align-items: start; margin-top: 2.2rem; }
 .edp-side { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 16px; min-width: 0; max-height: calc(100vh - 32px); }

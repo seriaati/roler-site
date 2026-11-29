@@ -1,22 +1,30 @@
 ---
-import Layout from "../layouts/Layout.astro";
-import Hero from "../components/Hero.astro";
-import Try from "../components/Try.astro";
-import Templates from "../components/Templates.astro";
-import Details from "../components/Details.astro";
-import End from "../components/End.astro";
+import Layout from "../../layouts/Layout.astro";
+import Hero from "../../components/Hero.astro";
+import Try from "../../components/Try.astro";
+import Templates from "../../components/Templates.astro";
+import Details from "../../components/Details.astro";
+import End from "../../components/End.astro";
+import LangSwitch from "../../components/LangSwitch.astro";
+import { strings, type Lang } from "../../i18n";
+
+export { getStaticPaths } from "../../i18n";
+
+const { lang } = Astro.props as { lang: Lang };
+const t = strings(lang);
 ---
 
-<Layout>
+<Layout lang={lang} path="/">
+  <header class="home-top"><LangSwitch lang={lang} path="/" /></header>
   <main class="page">
-    <Hero />
-    <Try />
-    <Templates />
-    <Details />
-    <End />
+    <Hero lang={lang} />
+    <Try lang={lang} />
+    <Templates lang={lang} />
+    <Details lang={lang} />
+    <End lang={lang} />
   </main>
 
-  <button class="sw" id="sw" type="button" aria-pressed="false"><i aria-hidden="true"></i><span class="sw-lbl"><span>Apps › Create Role Panel</span><span>Apps › Edit template</span></span></button>
+  <button class="sw" id="sw" type="button" aria-pressed="false"><i aria-hidden="true"></i><span class="sw-lbl"><span>{t.discord.apps} › {t.discord.createPanel}</span><span>{t.discord.apps} › {t.home.switchEdit}</span></span></button>
 </Layout>
 
 <script>

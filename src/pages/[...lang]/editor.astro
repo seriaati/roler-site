@@ -1,49 +1,57 @@
 ---
-import Layout from "../layouts/Layout.astro";
-import Logo from "../components/Logo.astro";
+import Layout from "../../layouts/Layout.astro";
+import Logo from "../../components/Logo.astro";
+import LangSwitch from "../../components/LangSwitch.astro";
+import { localePath, strings, type Lang } from "../../i18n";
+
+export { getStaticPaths } from "../../i18n";
+
+const { lang } = Astro.props as { lang: Lang };
+const t = strings(lang).editor;
 ---
 
-<Layout title="Roler Panel Editor" description="Build a Roler role panel from blocks, preview it as a Discord message, and copy or download the markup.">
+<Layout lang={lang} path="/editor" title={t.title} description={t.description}>
   <main class="edp-page">
     <header class="edp-top">
-      <a class="edp-home" href="/"><Logo class="logo" />Roler</a>
-      <a class="edp-link" href="https://gh.seria.moe/roler/reference/button/" target="_blank" rel="noopener noreferrer">Markup reference</a>
+      <a class="edp-home" href={localePath(lang, "/")}><Logo class="logo" />Roler</a>
+      <a class="edp-link" href="https://gh.seria.moe/roler/reference/button/" target="_blank" rel="noopener noreferrer">{t.reference}</a>
+      <LangSwitch lang={lang} path="/editor" />
     </header>
-    <h1 class="edp-h">Panel editor</h1>
-    <p class="sec-p">Stack blocks to build your message. The preview shows what Roler will post, and the markup underneath is what you paste into Discord.</p>
+    <h1 class="edp-h">{t.h}</h1>
+    <p class="sec-p">{t.intro}</p>
 
     <div class="edp">
       <div class="edp-build" id="eb">
         <div class="eb-bar">
-          <button type="button" class="ea" id="ei-open" aria-expanded="false" aria-controls="ei">Paste markup</button>
-          <button type="button" class="ea" id="eb-new">Start over</button>
-          <span>Your draft saves in this browser as you edit.</span>
+          <button type="button" class="ea" id="ei-open" aria-expanded="false" aria-controls="ei">{t.paste}</button>
+          <button type="button" class="ea" id="eb-new">{t.startOver}</button>
+          <span>{t.draftNote}</span>
         </div>
         <div class="eb ei" id="ei" hidden>
-          <div class="eb-head"><span class="eb-name">Paste markup</span></div>
+          <div class="eb-head"><span class="eb-name">{t.paste}</span></div>
           <div class="eb-body">
-            <label class="ef"><span>Markup from a Discord message or a .txt file. Loading it replaces your current blocks.</span><textarea id="ei-src" rows="8" spellcheck="false" placeholder="# Pick your roles&#10;[button]Announcements[/button]"></textarea></label>
-            <div class="ea-row"><button type="button" class="ea ea-pri" id="ei-load">Load into editor</button><button type="button" class="ea" id="ei-cancel">Cancel</button></div>
+            <label class="ef"><span>{t.pasteLabel}</span><textarea id="ei-src" rows="8" spellcheck="false" placeholder={t.pastePlaceholder}></textarea></label>
+            <div class="ea-row"><button type="button" class="ea ea-pri" id="ei-load">{t.load}</button><button type="button" class="ea" id="ei-cancel">{t.cancel}</button></div>
           </div>
           <div class="eb-err" id="ei-err" hidden></div>
         </div>
         <div class="eb-cards" id="eb-cards"></div>
         <div class="eb-add">
-          <span>Add a block</span>
+          <span>{t.addBlock}</span>
           <div>
-            <button type="button" class="ea" data-act="add" data-list="blocks" data-kind="text">Text</button>
-            <button type="button" class="ea" data-act="add" data-list="blocks" data-kind="buttons">Buttons</button>
-            <button type="button" class="ea" data-act="add" data-list="blocks" data-kind="section">Section</button>
-            <button type="button" class="ea" data-act="add" data-list="blocks" data-kind="image">Image</button>
-            <button type="button" class="ea" data-act="add" data-list="blocks" data-kind="gallery">Gallery</button>
-            <button type="button" class="ea" data-act="add" data-list="blocks" data-kind="sep">Separator</button>
+            <button type="button" class="ea" data-act="add" data-list="blocks" data-kind="text">{t.names.text}</button>
+            <button type="button" class="ea" data-act="add" data-list="blocks" data-kind="buttons">{t.names.buttons}</button>
+            <button type="button" class="ea" data-act="add" data-list="blocks" data-kind="section">{t.names.section}</button>
+            <button type="button" class="ea" data-act="add" data-list="blocks" data-kind="image">{t.names.image}</button>
+            <button type="button" class="ea" data-act="add" data-list="blocks" data-kind="gallery">{t.names.gallery}</button>
+            <button type="button" class="ea" data-act="add" data-list="blocks" data-kind="sep">{t.names.sep}</button>
           </div>
         </div>
       </div>
 
       <div class="edp-side">
         <div class="pv">
-          <div class="ed-label"><span>Preview</span><span id="ep-note"></span></div>
+          <div class="ed-label"><span>{t.preview}</span><span id="ep-note"></span></div>
           <div class="pv-in dc dcr">
             <div class="pv-dm" id="ep-dm" hidden></div>
             <div id="ep-msg"></div>
@@ -51,8 +59,8 @@ import Logo from "../components/Logo.astro";
         </div>
         <div class="ed eo">
           <div class="ed-label">
-            <span>Markup</span>
-            <span class="eo-act"><button type="button" id="eo-dl">Download .txt</button><button type="button" class="pri" id="eo-copy">Copy</button></span>
+            <span>{t.markup}</span>
+            <span class="eo-act"><button type="button" id="eo-dl">{t.download}</button><button type="button" class="pri" id="eo-copy">{t.copy}</button></span>
           </div>
           <pre class="eo-src" id="eo-src"></pre>
           <div class="eo-hint" id="eo-hint"></div>
@@ -63,7 +71,10 @@ import Logo from "../components/Logo.astro";
 </Layout>
 
 <script>
-  import { EYE, esc, highlight, messageHtml, parse, render, type Button } from "../lib/markup";
+  import { EYE, errorText, esc, highlight, messageHtml, parse, render, type Button } from "../../lib/markup";
+  import { pageStrings } from "../../i18n";
+
+  const ui = pageStrings(), t = ui.editor;
 
   type Kind = "role" | "template" | "url";
   interface Btn { label: string; emoji: string; kind: Kind; role: string; template: string; url: string; color: string; mode: string; disabled: boolean }
@@ -88,7 +99,7 @@ import Logo from "../components/Logo.astro";
     btn: () => btn(),
     item: () => ({ url: "", spoiler: false }),
   };
-  const NAMES: Record<Block["t"], string> = { text: "Text", buttons: "Buttons", section: "Section", image: "Image", gallery: "Gallery", sep: "Separator" };
+  const NAMES: Record<Block["t"], string> = t.names;
   const COLORS = ["blurple", "green", "red", "grey"];
 
   const blank = () => ({
@@ -99,8 +110,8 @@ import Logo from "../components/Logo.astro";
   });
   const state = blank();
   state.blocks = [
-    { t: "text", text: "# Pick your roles\n-# Click a button to get a role. Click it again to drop it." },
-    { t: "buttons", btns: [btn("Announcements", "📢"), btn("Events", "🎉")] },
+    { t: "text", text: t.starterText },
+    { t: "buttons", btns: [btn(t.starterButtons[0], "📢"), btn(t.starterButtons[1], "🎉")] },
   ];
   const has = new Set<string>();
   let markup = "";
@@ -134,6 +145,7 @@ import Logo from "../components/Logo.astro";
     del: '<path d="M6 6l12 12M18 6L6 18"/>',
   };
   const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+  const colorName = (c: string) => t.colors[c as keyof typeof t.colors];
   const bind = (path: string, redraw = false) => `data-path="${path}"${redraw ? " data-re" : ""}`;
 
   const input = (label: string, path: string, ph = "", cls = "") =>
@@ -149,69 +161,68 @@ import Logo from "../components/Logo.astro";
       `<label><input type="radio" name="${path}" value="${v}" ${bind(path, true)}${v === get(path) ? " checked" : ""}><span>${l}</span></label>`).join("")}</div></div>`;
   const swatches = (label: string, path: string) =>
     `<div class="ef"><span>${label}</span><div class="esw" role="radiogroup" aria-label="${label}">${COLORS.map(c =>
-      `<input type="radio" class="c-${c}" name="${path}" value="${c}" ${bind(path)} title="${cap(c)}" aria-label="${cap(c)}"${c === get(path) ? " checked" : ""}>`).join("")}</div></div>`;
+      `<input type="radio" class="c-${c}" name="${path}" value="${c}" ${bind(path)} title="${colorName(c)}" aria-label="${colorName(c)}"${c === get(path) ? " checked" : ""}>`).join("")}</div></div>`;
   const tool = (act: string, list: string, i: number, label: string, icon: string, off = false) =>
     `<button type="button" class="et" data-act="${act}" data-list="${list}" data-i="${i}" aria-label="${label}" title="${label}"${off ? " disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg></button>`;
   const moves = (list: string, i: number, n: number, sideways = false) =>
-    tool("up", list, i, sideways ? "Move left" : "Move up", sideways ? ICON.left : ICON.up, i === 0) +
-    tool("down", list, i, sideways ? "Move right" : "Move down", sideways ? ICON.right : ICON.down, i === n - 1);
+    tool("up", list, i, sideways ? t.moveLeft : t.moveUp, sideways ? ICON.left : ICON.up, i === 0) +
+    tool("down", list, i, sideways ? t.moveRight : t.moveDown, sideways ? ICON.right : ICON.down, i === n - 1);
   const add = (list: string, kind: string, label: string, off = false) =>
     `<button type="button" class="ea" data-act="add" data-list="${list}" data-kind="${kind}"${off ? " disabled" : ""}>+ ${label}</button>`;
 
   function btnFields(p: string) {
     const b = get(p) as Btn;
     const statefulRole = state.mode === "template" && state.template.stateful && b.kind === "role";
-    const target = b.kind === "role" ? input("Role ID", `${p}.role`, "Optional, matches by label")
-      : b.kind === "template" ? input("Template ID", `${p}.template`, "color-roles")
-      : input("URL", `${p}.url`, "https://");
+    const target = b.kind === "role" ? input(t.roleId, `${p}.role`, t.roleIdPh)
+      : b.kind === "template" ? input(t.templateId, `${p}.template`, "color-roles")
+      : input(t.url, `${p}.url`, "https://");
     return `<div class="eg">
-      ${input("Label", `${p}.label`, b.kind === "role" ? "Exact role name" : "Button text")}
-      ${input("Emoji", `${p}.emoji`, "🎮 or <:name:id>")}
-      ${select("Action", `${p}.kind`, [["role", "Give a role"], ["template", "Open a template"], ["url", "Open a link"]], true)}
+      ${input(t.label, `${p}.label`, b.kind === "role" ? t.labelRolePh : t.labelPh)}
+      ${input(t.emoji, `${p}.emoji`, t.emojiPh)}
+      ${select(t.action, `${p}.kind`, [["role", t.giveRole], ["template", t.openTemplate], ["url", t.openLink]], true)}
       ${target}
-      ${b.kind === "role" ? select("Mode", `${p}.mode`, [["toggle", "Toggle"], ["add", "Add only"], ["remove", "Remove only"]]) : ""}
-      ${b.kind !== "url" ? swatches(statefulRole ? "Color (stateful overrides it)" : "Color", `${p}.color`) : ""}
-      ${check("Disabled", `${p}.disabled`)}
+      ${b.kind === "role" ? select(t.mode, `${p}.mode`, [["toggle", t.toggle], ["add", t.addOnly], ["remove", t.removeOnly]]) : ""}
+      ${b.kind !== "url" ? swatches(statefulRole ? t.colorStateful : t.color, `${p}.color`) : ""}
+      ${check(t.disabled, `${p}.disabled`)}
     </div>`;
   }
 
-  const MARKDOWN_HELP = "<code>#</code> <code>##</code> <code>###</code> headings, <code>-#</code> small text, <code>**bold**</code>, <code>*italic*</code>, <code>||spoiler||</code>, <code>&gt; quote</code>, <code>- list</code>, <code>[text](https://…)</code>, <code>&lt;@&amp;role id&gt;</code>";
 
   const BODY: { [K in Block["t"]]: (b: Extract<Block, { t: K }>, p: string) => string } = {
-    text: (_, p) => area("Markdown", `${p}.text`, "## Heading\nSome text", MARKDOWN_HELP),
+    text: (_, p) => area(t.markdown, `${p}.text`, t.textPh, t.markdownHelp),
     buttons: (b, p) => `<div class="ebl">${b.btns.map((_, j) => `<div class="ebn" data-item="${p}.btns.${j}">
-        <div class="ebn-head"><span>Button ${j + 1}</span><span class="eb-tools">${moves(`${p}.btns`, j, b.btns.length, true)}${tool("del", `${p}.btns`, j, "Remove button", ICON.del)}</span></div>
+        <div class="ebn-head"><span>${t.buttonN(j + 1)}</span><span class="eb-tools">${moves(`${p}.btns`, j, b.btns.length, true)}${tool("del", `${p}.btns`, j, t.removeButton, ICON.del)}</span></div>
         ${btnFields(`${p}.btns.${j}`)}
       </div>`).join("")}</div>
-      <div class="ea-row">${add(`${p}.btns`, "btn", "Button", b.btns.length >= 5)}<span>${b.btns.length} of 5 in this row</span></div>`,
-    section: (b, p) => `${area("Text, 1 to 3 lines", `${p}.text`, "## Title\nA short description", "Same markdown as a Text block.")}
-      ${seg("Shown on the right", `${p}.acc`, [["thumb", "Thumbnail"], ["btn", "Button"]])}
+      <div class="ea-row">${add(`${p}.btns`, "btn", t.button, b.btns.length >= 5)}<span>${t.rowCount(b.btns.length)}</span></div>`,
+    section: (b, p) => `${area(t.sectionText, `${p}.text`, t.sectionTextPh, t.sectionTextHelp)}
+      ${seg(t.shownRight, `${p}.acc`, [["thumb", t.thumbnail], ["btn", t.button]])}
       ${b.acc === "thumb"
-        ? `<div class="eg">${input("Image URL", `${p}.thumb.url`, "https://", "ef-wide")}${input("Alt text", `${p}.thumb.description`, "Optional")}${check("Spoiler", `${p}.thumb.spoiler`)}</div>`
+        ? `<div class="eg">${input(t.imageUrl, `${p}.thumb.url`, "https://", "ef-wide")}${input(t.altText, `${p}.thumb.description`, t.optional)}${check(t.spoiler, `${p}.thumb.spoiler`)}</div>`
         : `<div class="ebn">${btnFields(`${p}.btn`)}</div>`}`,
-    image: (_, p) => `<div class="eg">${input("Image URL", `${p}.url`, "https://", "ef-wide")}${check("Spoiler", `${p}.spoiler`)}</div>`,
+    image: (_, p) => `<div class="eg">${input(t.imageUrl, `${p}.url`, "https://", "ef-wide")}${check(t.spoiler, `${p}.spoiler`)}</div>`,
     gallery: (b, p) => `<div class="ebl">${b.items.map((_, j) => `<div class="egi" data-item="${p}.items.${j}">
-        ${input(`Image ${j + 1}`, `${p}.items.${j}.url`, "https://")}${check("Spoiler", `${p}.items.${j}.spoiler`)}
-        <span class="eb-tools">${moves(`${p}.items`, j, b.items.length)}${tool("del", `${p}.items`, j, "Remove image", ICON.del)}</span>
+        ${input(t.imageN(j + 1), `${p}.items.${j}.url`, "https://")}${check(t.spoiler, `${p}.items.${j}.spoiler`)}
+        <span class="eb-tools">${moves(`${p}.items`, j, b.items.length)}${tool("del", `${p}.items`, j, t.removeImage, ICON.del)}</span>
       </div>`).join("")}</div>
-      <div class="ea-row">${add(`${p}.items`, "item", "Image", b.items.length >= 10)}<span>${b.items.length} of 10</span></div>`,
-    sep: (_, p) => `<div class="eg">${select("Spacing", `${p}.size`, [["large", "Large"], ["small", "Small"]])}${check("Show line", `${p}.visible`)}</div>`,
+      <div class="ea-row">${add(`${p}.items`, "item", t.image, b.items.length >= 10)}<span>${t.galleryCount(b.items.length)}</span></div>`,
+    sep: (_, p) => `<div class="eg">${select(t.spacing, `${p}.size`, [["large", t.large], ["small", t.small]])}${check(t.showLine, `${p}.visible`)}</div>`,
   };
 
   function messageCard() {
     const tpl = state.mode === "template";
     const fields = tpl
       ? `<div class="eg">
-          ${input("Template ID", "template.id", "color-roles")}
-          <div class="ef ef-checks">${check("Stateful buttons", "template.stateful", true)}${check("Replace on open", "template.replace")}</div>
-          ${state.template.stateful ? swatches("Has the role", "template.on") + swatches("Doesn't have it", "template.off") : ""}
+          ${input(t.templateId, "template.id", "color-roles")}
+          <div class="ef ef-checks">${check(t.statefulButtons, "template.stateful", true)}${check(t.replaceOnOpen, "template.replace")}</div>
+          ${state.template.stateful ? swatches(t.hasRole, "template.on") + swatches(t.lacksRole, "template.off") : ""}
         </div>
-        <small class="eb-note">Buttons set to <i>Open a template</i> with this ID show it privately to whoever clicks. Stateful buttons color each role by whether the clicker has it. Replace swaps an open menu in place instead of sending a new one.</small>`
-      : `<div class="eg">${input("Webhook name", "webhook.name", "Roler")}${input("Webhook avatar", "webhook.avatar", "https://")}</div>
-        <small class="eb-note">Optional. Posts the panel under a custom name and avatar. A <a href="https://sponsor.seria.moe" target="_blank" rel="noopener noreferrer">sponsor</a> feature.</small>`;
+        <small class="eb-note">${t.templateNote}</small>`
+      : `<div class="eg">${input(t.webhookName, "webhook.name", "Roler")}${input(t.webhookAvatar, "webhook.avatar", "https://")}</div>
+        <small class="eb-note">${t.webhookNote(`<a href="https://sponsor.seria.moe" target="_blank" rel="noopener noreferrer">${t.sponsor}</a>`)}</small>`;
     return `<div class="eb" data-b="-1">
-      <div class="eb-head"><span class="eb-name">Message</span></div>
-      <div class="eb-body">${seg("Post as", "mode", [["panel", "Role panel"], ["template", "Reusable template"]])}${fields}</div>
+      <div class="eb-head"><span class="eb-name">${t.message}</span></div>
+      <div class="eb-body">${seg(t.postAs, "mode", [["panel", t.rolePanel], ["template", t.reusableTemplate]])}${fields}</div>
       <div class="eb-err" hidden></div>
     </div>`;
   }
@@ -220,14 +231,14 @@ import Logo from "../components/Logo.astro";
     const n = state.blocks.length;
     return `<div class="eb" data-b="${i}" data-item="blocks.${i}">
       <div class="eb-head"><span class="eb-name"><span class="eb-num">${i + 1}</span>${NAMES[b.t]}</span>
-        <span class="eb-tools">${moves("blocks", i, n)}${tool("dup", "blocks", i, "Duplicate", ICON.dup)}${tool("del", "blocks", i, "Delete", ICON.del)}</span></div>
+        <span class="eb-tools">${moves("blocks", i, n)}${tool("dup", "blocks", i, t.duplicate, ICON.dup)}${tool("del", "blocks", i, t.delete, ICON.del)}</span></div>
       <div class="eb-body">${(BODY[b.t] as (b: Block, p: string) => string)(b, `blocks.${i}`)}</div>
       <div class="eb-err" hidden></div>
     </div>`;
   }
 
   function drawForm() {
-    cards.innerHTML = messageCard() + (state.blocks.map(blockCard).join("") || '<p class="eb-empty">No blocks yet. Add one below.</p>');
+    cards.innerHTML = messageCard() + (state.blocks.map(blockCard).join("") || `<p class="eb-empty">${t.empty}</p>`);
   }
 
 
@@ -239,8 +250,8 @@ import Logo from "../components/Logo.astro";
 
   function btnTag(b: Btn, bad: (msg: string) => void) {
     // without its target the bot would read these as role buttons, so the parser can't catch them
-    if (b.kind === "url" && !b.url.trim()) bad("Link buttons need a URL.");
-    if (b.kind === "template" && !b.template.trim()) bad("Template buttons need a template ID.");
+    if (b.kind === "url" && !b.url.trim()) bad(t.linkNeedsUrl);
+    if (b.kind === "template" && !b.template.trim()) bad(t.templateNeedsId);
     return tag("button", [
       ["role", b.kind === "role" && b.role],
       ["template", b.kind === "template" && b.template],
@@ -258,7 +269,7 @@ import Logo from "../components/Logo.astro";
       case "buttons": return b.btns.map(x => btnTag(x, bad)).join(" ");
       case "section": {
         const lines = b.text.split("\n").map(l => l.trim()).filter(Boolean);
-        if (b.acc === "thumb" && b.thumb.description.trim().length > 256) bad("Alt text has to be 256 characters or fewer.");
+        if (b.acc === "thumb" && b.thumb.description.trim().length > 256) bad(t.altTooLong);
         const acc = b.acc === "thumb"
           ? tag("thumbnail", [["url", b.thumb.url], ["description", b.thumb.description], ["spoiler", b.thumb.spoiler && "true"]])
           : btnTag(b.btn, bad);
@@ -281,7 +292,7 @@ import Logo from "../components/Logo.astro";
 
 
   const PANEL = -2;
-  const where = (b: number) => b === -1 ? "Message" : `Block ${b + 1} (${NAMES[state.blocks[b].t]})`;
+  const where = (b: number) => b === -1 ? t.message : t.block(b + 1, NAMES[state.blocks[b].t]);
 
   function update() {
     const chunks: { b: number; text: string }[] = [], errs: { b: number; msg: string }[] = [];
@@ -299,13 +310,8 @@ import Logo from "../components/Logo.astro";
     for (const c of chunks) { line += c.text.split("\n").length; ends.push({ b: c.b, to: line }); line++; }
     const blockAt = (n: number) => ends.find(e => n <= e.to)?.b ?? PANEL;
 
-    const res = parse(markup);
-    for (const e of res.errors) {
-      const m = e.match(/^Line (\d+): (.*)$/);
-      const b = m ? blockAt(+m[1]) : PANEL;
-      const msg = (m ? m[2] : e).replace(/on line (\d+)/, (_, l) => blockAt(+l) === b ? "in this block" : `in ${where(blockAt(+l))}`);
-      errs.push({ b, msg: cap(msg) });
-    }
+    const res = parse(markup, (at, from) => blockAt(at) === blockAt(from) ? t.inThisBlock : t.inBlock(where(blockAt(at))));
+    for (const e of res.errors) errs.push({ b: e.line ? blockAt(e.line) : PANEL, msg: cap(e.msg) });
 
     for (const card of cards.querySelectorAll<HTMLElement>(":scope > [data-b]")) {
       const mine = errs.filter(e => e.b === +card.dataset.b!);
@@ -318,11 +324,11 @@ import Logo from "../components/Logo.astro";
     const tpl = state.mode === "template", stateful = tpl && state.template.stateful;
     const shown = errs.slice(0, 5);
     dm.hidden = !errs.length;
-    dm.innerHTML = `<b>✉ DM from Roler</b>This ${tpl ? "template" : "panel"} wouldn't be accepted yet:<ul>${shown.map(e =>
-      `<li>${e.b === PANEL ? "" : `${esc(where(e.b))}: `}${esc(e.msg)}</li>`).join("")}</ul>${errs.length > shown.length ? `and ${errs.length - shown.length} more.` : ""}`;
+    dm.innerHTML = `<b>${ui.discord.dmFrom}</b>${tpl ? t.notAcceptedTemplate : t.notAcceptedPanel}<ul>${shown.map(e =>
+      `<li>${esc(e.b === PANEL ? e.msg : t.located(where(e.b), e.msg))}</li>`).join("")}</ul>${errs.length > shown.length ? t.andMore(errs.length - shown.length) : ""}`;
 
     const body = render(res.comps, stateful ? { stateful: true, on: state.template.on, off: state.template.off, has } : {});
-    const foot = tpl ? { foot: `<div class="dc-foot">${EYE}Only you can see this · <span class="lnk">Dismiss message</span></div>` } : {};
+    const foot = tpl ? { foot: `<div class="dc-foot">${EYE}${ui.discord.onlyYou} · <span class="lnk">${ui.discord.dismiss}</span></div>` } : {};
     const oldColors = [...msgEl.querySelectorAll(".dc-btn")].map(b => getComputedStyle(b).backgroundColor);
     msgEl.innerHTML = res.comps.length ? messageHtml(res.meta, body, foot) : "";
     // the preview is rebuilt each time, so CSS transitions never see a color change; cross-fade it instead.
@@ -332,11 +338,11 @@ import Logo from "../components/Logo.astro";
       const now = getComputedStyle(b).backgroundColor;
       if (now !== oldColors[i]) motion(b, [{ backgroundColor: oldColors[i] }, { backgroundColor: now }], 260);
     });
-    note.textContent = stateful ? "Click role buttons to try the stateful colors" : tpl ? "Shown privately to whoever opens it" : "";
+    note.textContent = stateful ? t.noteStateful : tpl ? t.noteTemplate : "";
 
-    src.innerHTML = markup ? highlight(markup) : '<span class="eo-empty">Add a block to get markup.</span>';
+    src.innerHTML = markup ? highlight(markup) : `<span class="eo-empty">${t.noMarkup}</span>`;
     copyBtn.disabled = dlBtn.disabled = !markup;
-    hint.innerHTML = `Send this as a Discord message, then right-click it › <b>Apps</b> › <b>Roler</b> › <b>${tpl ? "Define as Template" : "Create Role Panel"}</b>.`;
+    hint.innerHTML = t.sendHint(ui.discord.apps, tpl ? ui.discord.defineTemplate : ui.discord.createPanel);
     saveDraft();
   }
 
@@ -526,10 +532,10 @@ import Logo from "../components/Logo.astro";
   copyBtn.addEventListener("click", async () => {
     let ok = true;
     try { await navigator.clipboard.writeText(markup); } catch { ok = false; }
-    copyBtn.textContent = ok ? "Copied" : "Couldn't copy";
+    copyBtn.textContent = ok ? t.copied : t.copyFailed;
     motion(copyBtn, [{ transform: "scale(.94)" }, { transform: "none" }], 180);
     clearTimeout(copyTimer);
-    copyTimer = window.setTimeout(() => { copyBtn.textContent = "Copy"; }, 1500);
+    copyTimer = window.setTimeout(() => { copyBtn.textContent = t.copy; }, 1500);
   });
 
   dlBtn.addEventListener("click", () => {
@@ -554,11 +560,11 @@ import Logo from "../components/Logo.astro";
     if (!errors.length) return showImport(false);
     // keep the paste open so its line numbers still mean something
     importErr.hidden = false;
-    importErr.innerHTML = `<p>Loaded. Roler flagged these in what you pasted, and anything it couldn't read was left out:</p><ul>${errors.map(e => `<li>${esc(e)}</li>`).join("")}</ul>`;
+    importErr.innerHTML = `<p>${t.loadedWithErrors}</p><ul>${errors.map(e => `<li>${esc(errorText(e))}</li>`).join("")}</ul>`;
   });
 
   $("eb-new").addEventListener("click", () => {
-    if (!confirm("Clear every block and setting? Your saved draft is replaced too.")) return;
+    if (!confirm(t.confirmClear)) return;
     Object.assign(state, blank());
     has.clear();
     drawForm();

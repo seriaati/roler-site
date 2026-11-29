@@ -1,5 +1,12 @@
+---
+import { localePath, strings, type Lang } from "../i18n";
+
+const { lang } = Astro.props as { lang: Lang };
+const t = strings(lang);
+---
+
 <section class="sec try" id="write" aria-labelledby="write-h">
-  <h2 class="sec-h" id="write-h">Try it live</h2>
-  <p class="sec-p">Build a panel block by block and see it as a Discord message while you work. Start from scratch or paste a template you already have.</p>
-  <div class="end-row"><a class="s1-btn blurple" href="/editor">Open the editor</a></div>
+  <h2 class="sec-h" id="write-h">{t.home.tryH}</h2>
+  <p class="sec-p">{t.home.tryP}</p>
+  <div class="end-row"><a class="s1-btn blurple" href={localePath(lang, "/editor")}>{t.home.tryCta}</a></div>
 </section>

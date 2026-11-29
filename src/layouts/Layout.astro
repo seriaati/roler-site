@@ -1,26 +1,32 @@
 ---
 import "../styles/global.css";
+import { LANG_LIST, localePath, strings, type Lang } from "../i18n";
 
 interface Props {
+  lang: Lang;
+  path: string;
   title?: string;
   description?: string;
 }
 
-const {
-  title = "Roler: Discord Role Panels as Chat Messages",
-  description = "Create Discord role panels in chat. Write markdown, match roles by name, and edit live.",
-} = Astro.props;
+const { lang, path } = Astro.props;
+const t = strings(lang);
+const { title = t.meta.title, description = t.meta.description } = Astro.props;
+const site = "https://roler.seria.moe";
+// the UI fonts have no CJK glyphs; Google serves Noto Sans TC in unicode-range slices, so only used characters download
+const cjkFont = lang === "zh-TW" ? "&family=Noto+Sans+TC:wght@300..700" : "";
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang={lang}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content={description} />
     <meta name="theme-color" content="#0d1824" />
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://roler.seria.moe/" />
+    <meta property="og:url" content={site + localePath(lang, path)} />
+    <meta property="og:locale" content={lang.replace("-", "_")} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:image" content="https://roler.seria.moe/og.png" />
@@ -28,12 +34,14 @@ const {
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Roler: Role panels, written like a message." />
     <meta name="twitter:card" content="summary_large_image" />
+    {LANG_LIST.map(l => <link rel="alternate" hreflang={l} href={site + localePath(l, path)} />)}
+    <link rel="alternate" hreflang="x-default" href={site + localePath("en", path)} />
     <link rel="icon" type="image/png" href="/logo.png" />
     <title>{title}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Fragment+Mono&family=Hanken+Grotesk:wght@400;500;600;700&family=Recursive:wght,MONO@300..800,0..1&display=swap"
+      href={`https://fonts.googleapis.com/css2?family=Fragment+Mono&family=Hanken+Grotesk:wght@400;500;600;700&family=Recursive:wght,MONO@300..800,0..1${cjkFont}&display=swap`}
       rel="stylesheet"
     />
   </head>
